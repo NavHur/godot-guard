@@ -11,8 +11,8 @@ use crate::jobs::worker_count;
 use crate::rules::Surfaces;
 use crate::schedule::{Out, Phase, Step, run_steps};
 use crate::scripts::Scripts;
-use crate::selection::scanned_files;
-use crate::snapshot::{indexed, snapshot, staged};
+use crate::selection::{scanned_files, staged};
+use crate::snapshot::{indexed, snapshot};
 use crate::toolkit;
 use crate::tools::{self, Echo, Env, Scratch, run_godot, run_process};
 

@@ -1,10 +1,60 @@
 //! Which scripts a command covers: the config's `paths`, `exclude`, and hidden directories, applied to
-//! the script walk.
+//! the script walk or to the staged listing.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
 use crate::config::{Config, matches};
+use crate::error::Result;
+use crate::snapshot::git;
+
+const SYMLINK_MODE: &str = "120000";
+
+/// Scanned scripts added, copied, modified, renamed, or retyped in the index, relative to the root.
+///
+/// Returns the regular files and, apart, the symlinks, which have no content of their own to check.
+pub fn staged(config: &Config) -> Result<(Vec<String>, Vec<String>)> {
+    let names = git(
+        config,
+        &[
+            "diff",
+            "--cached",
+            "--name-only",
+            "--diff-filter=ACMRT",
+            "--relative",
+            "-z",
+        ],
+        None,
+    )?;
+    let scanned: Vec<&str> = names
+        .split('\0')
+        .filter(|name| is_scanned(config, name))
+        .collect();
+    if scanned.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    let mut args = vec!["--literal-pathspecs", "ls-files", "-s", "-z", "--"];
+    args.extend(&scanned);
+    let output = git(config, &args, None)?;
+    let entries: BTreeSet<(&str, &str)> = output
+        .split('\0')
+        .filter(|entry| !entry.is_empty())
+        .map(|entry| entry.split_once('\t').unwrap_or((entry, "")))
+        .collect();
+    let links: BTreeSet<&str> = entries
+        .iter()
+        .filter(|(info, _)| info.starts_with(SYMLINK_MODE))
+        .map(|(_, path)| *path)
+        .collect();
+    let paths: BTreeSet<&str> = entries
+        .iter()
+        .map(|(_, path)| *path)
+        .filter(|path| !links.contains(path))
+        .collect();
+    let owned = |set: BTreeSet<&str>| set.into_iter().map(str::to_owned).collect();
+    Ok((owned(paths), owned(links)))
+}
 
 /// Whether a root-relative path is a script outside hidden directories, before `paths` and `exclude`.
 pub fn is_script(relative: &str) -> bool {
