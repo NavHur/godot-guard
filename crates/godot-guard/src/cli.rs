@@ -13,6 +13,7 @@ use crate::error::{Failure, Result};
 use crate::gate::{self, Depth, Selection};
 use crate::scaffold;
 use crate::scripts::Scripts;
+use crate::selection;
 use crate::toolkit;
 use crate::tools;
 
@@ -155,7 +156,7 @@ pub fn gate_jobs(config: &Config, args: &Namespace) -> Jobs {
 
 fn format_files(config: &Config, files: &[String]) -> Result<i32> {
     let paths = if files.is_empty() {
-        config.scanned_files()
+        selection::scanned_files(config)
     } else {
         check::select(config, files)
     };

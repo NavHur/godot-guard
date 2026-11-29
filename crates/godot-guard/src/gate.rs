@@ -11,6 +11,7 @@ use crate::jobs::worker_count;
 use crate::rules::Surfaces;
 use crate::schedule::{Out, Phase, Step, run_steps};
 use crate::scripts::Scripts;
+use crate::selection::scanned_files;
 use crate::snapshot::{indexed, snapshot, staged};
 use crate::toolkit;
 use crate::tools::{self, Echo, Env, Scratch, run_godot, run_process};
@@ -266,7 +267,7 @@ fn run_gate(
     }
     let jobs = worker_count(config.gate.jobs)?;
     let sources = sources.unwrap_or(config);
-    let files = chosen.map_or_else(|| sources.scanned_files(), <[String]>::to_vec);
+    let files = chosen.map_or_else(|| scanned_files(sources), <[String]>::to_vec);
     let written = (depth == Depth::Full && config.gate.analyzer)
         .then(write_analyzer)
         .transpose()?;

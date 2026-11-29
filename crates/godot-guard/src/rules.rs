@@ -14,11 +14,12 @@ use rayon::prelude::*;
 
 use crate::catalogue::Rule;
 use crate::comments;
-use crate::config::{Boundary, Config, Level, matches, walk_scripts};
+use crate::config::{Boundary, Config, Level, matches};
 use crate::error::{Failure, Result};
 use crate::interface::{self, Surface};
 use crate::parse::Parsed;
 use crate::scripts::Scripts;
+use crate::selection::walk_scripts;
 use pycompat::string;
 
 #[derive(Clone, Debug, PartialEq, Eq)]

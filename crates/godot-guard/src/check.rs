@@ -8,11 +8,12 @@ use std::path::{Component, Path, PathBuf};
 use crate::analyzer_config;
 use crate::baseline::{self, Judge};
 use crate::catalogue::Rule;
-use crate::config::{BASELINE_NAME, Config, Level, hidden, matches, relative_posix, walk_scripts};
+use crate::config::{BASELINE_NAME, Config, Level, matches};
 use crate::error::Result;
 use crate::json::{self, Json};
 use crate::rules::{self, FileResult, Problem, Surfaces};
 use crate::scripts::Scripts;
+use crate::selection::{hidden, is_scanned, relative_posix, scanned_files, walk_scripts};
 
 const JSON_VERSION: i64 = 1;
 
@@ -78,7 +79,7 @@ fn expand(config: &Config, relative: Option<String>) -> Vec<String> {
     }
     walk_scripts(&config.root, &path)
         .into_iter()
-        .filter(|relative| config.is_scanned(relative))
+        .filter(|relative| is_scanned(config, relative))
         .collect()
 }
 
@@ -148,7 +149,7 @@ pub struct Request {
 /// Run the rules; the status (1 on any error) and the report's text.
 pub fn check(config: &Config, request: Request, scripts: &Scripts) -> Result<(i32, String)> {
     let paths = match &request.files {
-        None => config.scanned_files(),
+        None => scanned_files(config),
         Some(files) => select(config, files),
     };
     let subset: Option<HashSet<String>> = request
@@ -282,7 +283,7 @@ pub fn update_baseline(
 
 /// Write a baseline of every current violation, and say how many of each rule.
 fn record_all(config: &Config, path: &Path, scripts: &Scripts) -> Result<(i32, String)> {
-    let results = measure(config, &config.scanned_files(), None, scripts)?;
+    let results = measure(config, &scanned_files(config), None, scripts)?;
     let data = baseline::violations(config, &results);
     baseline::write(path, &data)?;
     let counts: Vec<String> = Rule::baselined()
@@ -292,7 +293,7 @@ fn record_all(config: &Config, path: &Path, scripts: &Scripts) -> Result<(i32, S
 }
 
 fn tighten(config: &Config, path: &Path, scripts: &Scripts) -> Result<(i32, String)> {
-    let results = measure(config, &config.scanned_files(), None, scripts)?;
+    let results = measure(config, &scanned_files(config), None, scripts)?;
     let (data, changes) = baseline::tighten(config, &baseline::load(path)?, &results);
     let mut out: String = changes.iter().map(|change| format!("{change}\n")).collect();
     if !changes.is_empty() {

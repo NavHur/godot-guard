@@ -6,8 +6,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use crate::config::{BASELINE_NAME, Config, hidden};
+use crate::config::{BASELINE_NAME, Config};
 use crate::error::{Failure, Result};
+use crate::selection::{is_scanned, is_script};
 use crate::tools::Scratch;
 
 /// Each tool takes the first of its names found from the working directory upward.
@@ -65,7 +66,7 @@ pub fn staged(config: &Config) -> Result<(Vec<String>, Vec<String>)> {
     )?;
     let scanned: Vec<&str> = names
         .split('\0')
-        .filter(|name| config.is_scanned(name))
+        .filter(|name| is_scanned(config, name))
         .collect();
     if scanned.is_empty() {
         return Ok((Vec::new(), Vec::new()));
@@ -97,7 +98,7 @@ pub fn indexed(config: &Config, chosen: &[String]) -> Result<Vec<String>> {
     let names = git(config, &["ls-files", "-z", "--recurse-submodules"], None)?;
     Ok(names
         .split('\0')
-        .filter(|name| name.ends_with(".gd") && !hidden(name) && !chosen.iter().any(|c| c == name))
+        .filter(|name| is_script(name) && !chosen.iter().any(|c| c == name))
         .map(str::to_owned)
         .collect())
 }
