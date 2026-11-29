@@ -10,10 +10,10 @@ use crate::check::{self, BaselineMode, Request};
 use crate::complexity;
 use crate::config::{self, AUTO, Config, Jobs};
 use crate::error::{Failure, Result};
-use crate::gate::{self, Depth, Selection};
+use crate::gate::{self, Depth};
 use crate::scaffold;
 use crate::scripts::Scripts;
-use crate::selection;
+use crate::selection::{self, Scope, Selection};
 use crate::toolkit;
 use crate::tools;
 
@@ -154,12 +154,17 @@ pub fn gate_jobs(config: &Config, args: &Namespace) -> Jobs {
     }
 }
 
+/// The scope `selection` resolves to, after printing its skipped arguments.
+fn scope(config: &Config, selection: Selection) -> Result<Scope> {
+    let scope = selection::resolve(config, selection)?;
+    for skipped in &scope.skipped {
+        eprintln!("godot-guard: {skipped}");
+    }
+    Ok(scope)
+}
+
 fn format_files(config: &Config, files: &[String]) -> Result<i32> {
-    let paths = if files.is_empty() {
-        selection::scanned_files(config)
-    } else {
-        check::select(config, files)
-    };
+    let paths = scope(config, Selection::Files(files))?.scripts;
     if paths.is_empty() {
         println!("godot-guard format: no GDScript files selected");
         return Ok(0);
@@ -184,7 +189,7 @@ fn run_gate(args: &Namespace) -> Result<i32> {
     } else {
         Selection::Files(&args.positionals)
     };
-    gate::gate(&config, depth, selection)
+    gate::gate(&config, depth, &scope(&config, selection)?)
 }
 
 /// `complexity`'s report, or argparse's error for a missing `--json` or no files.
@@ -223,16 +228,13 @@ fn run_command(args: &Namespace) -> Result<i32> {
         .expect("argparse requires a command")
     {
         "check" => {
-            let files = (!args.positionals.is_empty()).then(|| args.positionals.clone());
-            check::check(
-                &load()?,
-                Request {
-                    files,
-                    surfaces: None,
-                    as_json: args.flag("json"),
-                },
-                &scripts,
-            )?
+            let config = load()?;
+            let scope = scope(&config, Selection::Files(&args.positionals))?;
+            let request = Request {
+                surfaces: None,
+                as_json: args.flag("json"),
+            };
+            check::check(&config, &scope, request, &scripts)?
         }
         "baseline" => check::update_baseline(&load()?, baseline_mode(args), &scripts)?,
         "init" => {

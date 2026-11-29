@@ -15,6 +15,7 @@ use godot_guard::check::{self, BaselineMode, Request};
 use godot_guard::config::{self, Config};
 use godot_guard::godot_warnings::{ERROR, REQUIRED};
 use godot_guard::scripts::Scripts;
+use godot_guard::selection::{self, Scope, Selection};
 use serde_json::Value;
 
 /// A project.godot that passes analyzer-config: every required warning at error.
@@ -98,21 +99,24 @@ pub struct Run {
 
 /// `check` in-process: its status and report.
 pub fn check(config: &Config, files: Option<Vec<String>>) -> (i32, String) {
-    let request = Request {
-        files,
-        ..Request::default()
-    };
-    check::check(config, request, &Scripts::new()).unwrap()
+    let scope = scope(config, files);
+    check::check(config, &scope, Request::default(), &Scripts::new()).unwrap()
 }
 
 pub fn check_json(config: &Config, files: Option<Vec<String>>) -> (i32, Value) {
     let request = Request {
-        files,
         as_json: true,
         ..Request::default()
     };
-    let (status, text) = check::check(config, request, &Scripts::new()).unwrap();
+    let scope = scope(config, files);
+    let (status, text) = check::check(config, &scope, request, &Scripts::new()).unwrap();
     (status, serde_json::from_str(&text).unwrap())
+}
+
+/// The scope of `files`, or of every scanned script when None.
+fn scope(config: &Config, files: Option<Vec<String>>) -> Scope {
+    let files = files.unwrap_or_default();
+    selection::resolve(config, Selection::Files(&files)).unwrap()
 }
 
 pub fn update(config: &Config, mode: BaselineMode) -> (i32, String) {

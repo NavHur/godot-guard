@@ -8,20 +8,21 @@ use common::Repo;
 use godot_guard::gate::{Depth, Plan, steps_for};
 use godot_guard::schedule::Phase;
 use godot_guard::scripts::Scripts;
+use godot_guard::selection::{self, Selection};
 
 fn planned(gate: &str, depth: Depth) -> Vec<(String, Phase)> {
     let repo = Repo::new(&[], Some(&format!("gate:\n{gate}")));
     let config = repo.config();
     let scripts = Scripts::new();
+    let scope = selection::resolve(&config, Selection::Files(&[])).unwrap();
     let plan = Plan {
         config: &config,
-        chosen: None,
+        scope: &scope,
         sources: &config,
         scripts: &scripts,
         analyzer: Path::new("/tmp/analyze_scripts.gd"),
     };
-    let files = vec!["a.gd".to_owned()];
-    steps_for(&plan, &files, depth)
+    steps_for(&plan, depth)
         .into_iter()
         .map(|step| (step.name, step.phase))
         .collect()

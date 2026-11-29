@@ -1,103 +1,19 @@
 //! `godot-guard check` and `godot-guard baseline`.
 
-use std::collections::{BTreeSet, HashSet};
-use std::env;
-use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::collections::HashSet;
+use std::path::Path;
 
 use crate::analyzer_config;
 use crate::baseline::{self, Judge};
 use crate::catalogue::Rule;
-use crate::config::{BASELINE_NAME, Config, Level, matches};
+use crate::config::{BASELINE_NAME, Config, Level};
 use crate::error::Result;
 use crate::json::{self, Json};
 use crate::rules::{self, FileResult, Problem, Surfaces};
 use crate::scripts::Scripts;
-use crate::selection::{hidden, is_scanned, relative_posix, scanned_files, walk_scripts};
+use crate::selection::{Scope, scanned_files};
 
 const JSON_VERSION: i64 = 1;
-
-/// Repo-relative scanned scripts among `files` (paths relative to the working directory).
-pub fn select(config: &Config, files: &[String]) -> Vec<String> {
-    let chosen: BTreeSet<String> = files
-        .iter()
-        .flat_map(|name| expand(config, root_relative(config, name)))
-        .collect();
-    chosen.into_iter().collect()
-}
-
-/// `os.path.abspath`: joined to the working directory and normalized without resolving symlinks.
-fn abspath(name: &str) -> PathBuf {
-    let joined = env::current_dir().unwrap_or_default().join(name);
-    let mut normal = PathBuf::from("/");
-    for component in joined.components() {
-        match component {
-            Component::ParentDir => {
-                normal.pop();
-            }
-            Component::Normal(part) => normal.push(part),
-            Component::RootDir | Component::CurDir | Component::Prefix(_) => {}
-        }
-    }
-    normal
-}
-
-/// `Path.resolve()`: symlinks resolved as far as the path exists, the rest appended.
-fn resolve(path: &Path) -> PathBuf {
-    if let Ok(resolved) = fs::canonicalize(path) {
-        return resolved;
-    }
-    match (path.parent(), path.file_name()) {
-        (Some(parent), Some(name)) => resolve(parent).join(name),
-        _ => path.to_path_buf(),
-    }
-}
-
-/// `name` relative to the root, without resolving symlinks below the root; None outside it.
-fn root_relative(config: &Config, name: &str) -> Option<String> {
-    let path = abspath(name);
-    let mut ancestors: Vec<&Path> = path.ancestors().collect();
-    ancestors.reverse();
-    ancestors
-        .into_iter()
-        .find(|ancestor| resolve(ancestor) == config.root)
-        .map(|ancestor| relative_posix(ancestor, &path))
-}
-
-/// Scanned scripts at `relative`: the file itself, or every one below a directory.
-fn expand(config: &Config, relative: Option<String>) -> Vec<String> {
-    let Some(relative) = relative else {
-        return Vec::new();
-    };
-    let path = config.root.join(&relative);
-    if !path.exists() {
-        return Vec::new();
-    }
-    if let Some(reason) = skip_reason(config, &relative, path.is_dir()) {
-        eprintln!("godot-guard: skipping {relative}: {reason}");
-        return Vec::new();
-    }
-    walk_scripts(&config.root, &path)
-        .into_iter()
-        .filter(|relative| is_scanned(config, relative))
-        .collect()
-}
-
-/// Why an argument selects nothing: it or a directory above it is hidden or excluded.
-fn skip_reason(config: &Config, relative: &str, is_dir: bool) -> Option<&'static str> {
-    if relative == "." {
-        return None;
-    }
-    let probe = if is_dir {
-        format!("{relative}/")
-    } else {
-        relative.to_owned()
-    };
-    if hidden(&probe) {
-        return Some("hidden directories are not scanned");
-    }
-    matches(&probe, &config.exclude).then_some("it matches exclude")
-}
 
 pub fn measure(
     config: &Config,
@@ -136,36 +52,35 @@ fn problems_of(
     Ok(problems)
 }
 
-/// What `check` asks for: which files, which Resource map, and which output.
+/// What `check` asks for besides its scope: which Resource map, and which output.
 #[derive(Default)]
 pub struct Request {
-    /// Paths relative to the working directory; None checks every scanned script and project.godot.
-    pub files: Option<Vec<String>>,
     /// The Resource map, read from the root's scripts when None.
     pub surfaces: Option<Surfaces>,
     pub as_json: bool,
 }
 
-/// Run the rules; the status (1 on any error) and the report's text.
-pub fn check(config: &Config, request: Request, scripts: &Scripts) -> Result<(i32, String)> {
-    let paths = match &request.files {
-        None => scanned_files(config),
-        Some(files) => select(config, files),
-    };
-    let subset: Option<HashSet<String>> = request
-        .files
-        .as_ref()
-        .map(|_| paths.iter().cloned().collect());
-    let results = measure(config, &paths, request.surfaces, scripts)?;
+/// Run the rules on the scope's scripts, and on project.godot for a full scope; the status (1 on any
+/// error) and the report's text.
+pub fn check(
+    config: &Config,
+    scope: &Scope,
+    request: Request,
+    scripts: &Scripts,
+) -> Result<(i32, String)> {
+    let paths = &scope.scripts;
+    let subset: Option<HashSet<String>> =
+        (!scope.is_full()).then(|| paths.iter().cloned().collect());
+    let results = measure(config, paths, request.surfaces, scripts)?;
     let mut problems = problems_of(config, &results, subset.as_ref())?;
-    if request.files.is_none() {
+    if scope.is_full() {
         problems.extend(analyzer_config::problems(config)?);
     }
     problems.sort_by(|a, b| (&a.path, a.line, a.rule).cmp(&(&b.path, b.line, b.rule)));
     let text = if request.as_json {
-        json::dumps(&report(config, &paths, &problems)) + "\n"
+        json::dumps(&report(config, paths, &problems)) + "\n"
     } else {
-        print_text(&paths, &problems)
+        print_text(paths, &problems)
     };
     Ok((
         i32::from(problems.iter().any(|p| p.level == Level::Error)),

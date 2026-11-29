@@ -1,9 +1,11 @@
 //! Which scripts a command covers: the config's `paths`, `exclude`, and hidden directories, applied to
-//! the script walk or to the staged listing.
+//! the script walk, to command-line arguments, or to the staged listing.
 
 use std::collections::BTreeSet;
+use std::env;
+use std::fmt;
 use std::fs;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 use crate::config::{Config, matches};
 use crate::error::Result;
@@ -11,10 +13,167 @@ use crate::snapshot::git;
 
 const SYMLINK_MODE: &str = "120000";
 
-/// Scanned scripts added, copied, modified, renamed, or retyped in the index, relative to the root.
-///
-/// Returns the regular files and, apart, the symlinks, which have no content of their own to check.
-pub fn staged(config: &Config) -> Result<(Vec<String>, Vec<String>)> {
+/// Which scripts a command asks for.
+#[derive(Clone, Copy)]
+pub enum Selection<'a> {
+    /// The staged scripts, as the index holds them.
+    Staged,
+    /// The scanned scripts among these working-tree files, or every scanned script when empty.
+    Files(&'a [String]),
+}
+
+/// Where a scope's scripts came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Extent {
+    /// Every scanned script: a full run, which also checks project.godot.
+    Every,
+    /// The scanned scripts among the arguments: a subset, judged only on its own baseline entries.
+    Arguments,
+    /// The staged scripts: a subset read from the index.
+    Staged,
+}
+
+/// An argument that selects nothing because it, or a directory above it, is hidden or excluded.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Skipped {
+    /// Root-relative.
+    pub path: String,
+    pub reason: &'static str,
+}
+
+impl fmt::Display for Skipped {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "skipping {}: {}", self.path, self.reason)
+    }
+}
+
+/// A resolved selection: the scripts a command covers and what the resolution has to say.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Scope {
+    /// Repo-relative scanned scripts, sorted.
+    pub scripts: Vec<String>,
+    pub extent: Extent,
+    /// The arguments skipped, in argument order; the caller prints them.
+    pub skipped: Vec<Skipped>,
+    /// Staged symlinks to scripts, which have no content of their own to check.
+    pub links: Vec<String>,
+}
+
+impl Scope {
+    fn new(scripts: Vec<String>, extent: Extent) -> Scope {
+        Scope {
+            scripts,
+            extent,
+            skipped: Vec::new(),
+            links: Vec::new(),
+        }
+    }
+
+    /// Whether this covers every scanned script.
+    pub fn is_full(&self) -> bool {
+        self.extent == Extent::Every
+    }
+}
+
+/// The scope `selection` asks for; only reading the index can fail.
+pub fn resolve(config: &Config, selection: Selection) -> Result<Scope> {
+    match selection {
+        Selection::Files([]) => Ok(Scope::new(scanned_files(config), Extent::Every)),
+        Selection::Files(files) => Ok(arguments(config, files)),
+        Selection::Staged => staged(config),
+    }
+}
+
+/// The scanned scripts among `files` (paths relative to the working directory).
+fn arguments(config: &Config, files: &[String]) -> Scope {
+    let mut chosen = BTreeSet::new();
+    let mut skipped = Vec::new();
+    for relative in files.iter().filter_map(|name| root_relative(config, name)) {
+        match expand(config, relative) {
+            Ok(found) => chosen.extend(found),
+            Err(skip) => skipped.push(skip),
+        }
+    }
+    let mut scope = Scope::new(chosen.into_iter().collect(), Extent::Arguments);
+    scope.skipped = skipped;
+    scope
+}
+
+/// `os.path.abspath`: joined to the working directory and normalized without resolving symlinks.
+fn abspath(name: &str) -> PathBuf {
+    let joined = env::current_dir().unwrap_or_default().join(name);
+    let mut normal = PathBuf::from("/");
+    for component in joined.components() {
+        match component {
+            Component::ParentDir => {
+                normal.pop();
+            }
+            Component::Normal(part) => normal.push(part),
+            Component::RootDir | Component::CurDir | Component::Prefix(_) => {}
+        }
+    }
+    normal
+}
+
+/// `Path.resolve()`: symlinks resolved as far as the path exists, the rest appended.
+fn resolve_path(path: &Path) -> PathBuf {
+    if let Ok(resolved) = fs::canonicalize(path) {
+        return resolved;
+    }
+    match (path.parent(), path.file_name()) {
+        (Some(parent), Some(name)) => resolve_path(parent).join(name),
+        _ => path.to_path_buf(),
+    }
+}
+
+/// `name` relative to the root, without resolving symlinks below the root; None outside it.
+fn root_relative(config: &Config, name: &str) -> Option<String> {
+    let path = abspath(name);
+    let mut ancestors: Vec<&Path> = path.ancestors().collect();
+    ancestors.reverse();
+    ancestors
+        .into_iter()
+        .find(|ancestor| resolve_path(ancestor) == config.root)
+        .map(|ancestor| relative_posix(ancestor, &path))
+}
+
+/// Scanned scripts at `relative`: the file itself, or every one below a directory.
+fn expand(config: &Config, relative: String) -> std::result::Result<Vec<String>, Skipped> {
+    let path = config.root.join(&relative);
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    if let Some(reason) = skip_reason(config, &relative, path.is_dir()) {
+        return Err(Skipped {
+            path: relative,
+            reason,
+        });
+    }
+    Ok(walk_scripts(&config.root, &path)
+        .into_iter()
+        .filter(|relative| is_scanned(config, relative))
+        .collect())
+}
+
+/// Why an argument selects nothing: it or a directory above it is hidden or excluded.
+fn skip_reason(config: &Config, relative: &str, is_dir: bool) -> Option<&'static str> {
+    if relative == "." {
+        return None;
+    }
+    let probe = if is_dir {
+        format!("{relative}/")
+    } else {
+        relative.to_owned()
+    };
+    if hidden(&probe) {
+        return Some("hidden directories are not scanned");
+    }
+    matches(&probe, &config.exclude).then_some("it matches exclude")
+}
+
+/// Scanned scripts added, copied, modified, renamed, or retyped in the index, relative to the root;
+/// the symlinks among them apart.
+fn staged(config: &Config) -> Result<Scope> {
     let names = git(
         config,
         &[
@@ -32,7 +191,7 @@ pub fn staged(config: &Config) -> Result<(Vec<String>, Vec<String>)> {
         .filter(|name| is_scanned(config, name))
         .collect();
     if scanned.is_empty() {
-        return Ok((Vec::new(), Vec::new()));
+        return Ok(Scope::new(Vec::new(), Extent::Staged));
     }
     let mut args = vec!["--literal-pathspecs", "ls-files", "-s", "-z", "--"];
     args.extend(&scanned);
@@ -53,7 +212,9 @@ pub fn staged(config: &Config) -> Result<(Vec<String>, Vec<String>)> {
         .filter(|path| !links.contains(path))
         .collect();
     let owned = |set: BTreeSet<&str>| set.into_iter().map(str::to_owned).collect();
-    Ok((owned(paths), owned(links)))
+    let mut scope = Scope::new(owned(paths), Extent::Staged);
+    scope.links = owned(links);
+    Ok(scope)
 }
 
 /// Whether a root-relative path is a script outside hidden directories, before `paths` and `exclude`.
