@@ -3,6 +3,7 @@
 mod common;
 
 use common::Repo;
+use godot_guard::catalogue::Rule;
 use godot_guard::config::{self, Jobs, Level, TestScript};
 
 fn repo(files: &[(&str, &str)], text: Option<&str>) -> Repo {
@@ -19,7 +20,7 @@ fn defaults_without_a_config_file() {
     assert_eq!(config.paths, ["."]);
     assert_eq!(config.limits.cognitive, 8);
     assert_eq!(config.gate.smoke, ["--quit-after", "3"]);
-    assert_eq!(config.level("nested-ternary"), Level::Warn);
+    assert_eq!(config.level(Rule::NESTED_TERNARY), Level::Warn);
 }
 
 #[test]
@@ -77,7 +78,7 @@ fn null_takes_the_default() {
         (config.paths.clone(), config.limits.cognitive),
         (vec![".".to_owned()], 8)
     );
-    assert_eq!(config.level("long-comment"), Level::Error);
+    assert_eq!(config.level(Rule::LONG_COMMENT), Level::Error);
     assert_eq!(config.gate.smoke, ["--quit-after", "3"]);
     assert!(config.boundaries.is_empty());
     assert_eq!(repo(&[], Some("")).config().paths, ["."]);

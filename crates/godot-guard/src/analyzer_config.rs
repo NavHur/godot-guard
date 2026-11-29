@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use crate::catalogue::Rule;
 use crate::config::{Config, Level, matches};
 use crate::error::{Failure, Result};
 use crate::godot_warnings::{ERROR, REQUIRED};
@@ -15,7 +16,6 @@ use crate::rules::Problem;
 use pycompat::{builtins, string};
 
 pub const PROJECT: &str = "project.godot";
-pub const RULE: &str = "analyzer-config";
 
 fn compile(pattern: &str) -> Regex {
     Regex::new(pattern).expect("a valid built-in pattern")
@@ -164,7 +164,7 @@ fn findings(
 /// The project's analyzer settings; none without a project.godot or with the rule off.
 pub fn problems(config: &Config) -> Result<Vec<Problem>> {
     let path = config.root.join(PROJECT);
-    let level = config.level(RULE);
+    let level = config.level(Rule::ANALYZER_CONFIG);
     if level == Level::Off || !path.is_file() {
         return Ok(Vec::new());
     }
@@ -175,6 +175,6 @@ pub fn problems(config: &Config) -> Result<Vec<Problem>> {
     found.extend(directory_rules_off(&lines, config));
     Ok(found
         .into_iter()
-        .map(|(line, message)| Problem::new(PROJECT, line, message, RULE, level))
+        .map(|(line, message)| Problem::new(PROJECT, line, message, Rule::ANALYZER_CONFIG, level))
         .collect())
 }

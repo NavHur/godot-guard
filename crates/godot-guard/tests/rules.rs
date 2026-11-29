@@ -31,7 +31,7 @@ fn boundary_lines(result: &FileResult) -> Vec<usize> {
     result
         .problems
         .iter()
-        .filter(|p| p.rule == "boundary")
+        .filter(|p| p.rule.name() == "boundary")
         .map(|p| p.line)
         .collect()
 }
@@ -51,11 +51,11 @@ fn resource_chain_through_two_class_names_is_excluded() {
     let mut surfaces = Surfaces::new(&scripts, &repo.root, None);
     let sword = analyze(&config, "data/sword.gd", &mut surfaces, &scripts);
     let wide = analyze(&config, "ui/wide.gd", &mut surfaces, &scripts);
-    assert!(!sword.items.iter().any(|i| i.rule == "interface-cap"));
+    assert!(!sword.items.iter().any(|i| i.rule.name() == "interface-cap"));
     let caps: Vec<usize> = wide
         .items
         .iter()
-        .filter(|i| i.rule == "interface-cap")
+        .filter(|i| i.rule.name() == "interface-cap")
         .map(|i| i.value)
         .collect();
     assert_eq!(caps, [11]);
@@ -117,7 +117,11 @@ fn forbidden_patterns_in_matching_paths() {
         &scripts,
     );
     assert_eq!(boundary_lines(&sim), [4, 5]);
-    let first = sim.problems.iter().find(|p| p.rule == "boundary").unwrap();
+    let first = sim
+        .problems
+        .iter()
+        .find(|p| p.rule.name() == "boundary")
+        .unwrap();
     assert!(
         first
             .message
@@ -128,7 +132,10 @@ fn forbidden_patterns_in_matching_paths() {
 }
 
 fn boundary_messages(result: &FileResult) -> Vec<(usize, String)> {
-    let boundary = result.problems.iter().filter(|p| p.rule == "boundary");
+    let boundary = result
+        .problems
+        .iter()
+        .filter(|p| p.rule.name() == "boundary");
     boundary.map(|p| (p.line, p.message.clone())).collect()
 }
 
@@ -193,7 +200,11 @@ fn unparsable_file_is_one_error() {
     let result = analyze_alone(&repo, "broken.gd");
     assert!(!result.parsed);
     assert_eq!(
-        result.problems.iter().map(|p| p.rule).collect::<Vec<_>>(),
+        result
+            .problems
+            .iter()
+            .map(|p| p.rule.name())
+            .collect::<Vec<_>>(),
         ["parse-error"]
     );
 }

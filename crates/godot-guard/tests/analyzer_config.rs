@@ -99,7 +99,7 @@ fn every_required_warning_at_error_passes() {
 fn a_bare_project_lists_the_warnings_below_error_by_default() {
     let problem = one("config_version=5\n");
     assert_eq!(
-        (problem.path.as_str(), problem.line, problem.rule),
+        (problem.path.as_str(), problem.line, problem.rule.name()),
         ("project.godot", 1, "analyzer-config")
     );
     assert!(problem.message.contains("untyped_declaration"));
