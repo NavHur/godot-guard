@@ -176,7 +176,7 @@ impl Rule {
     }
 
     /// gdrules' advisory pattern rules: a warning per hit.
-    pub fn warned() -> impl Iterator<Item = Rule> {
+    pub fn advisory_patterns() -> impl Iterator<Item = Rule> {
         (FIRST_ADVISORY..SIZE).map(Rule)
     }
 
@@ -280,8 +280,8 @@ mod tests {
 
     #[test]
     fn every_advisory_pattern_rule_warns_and_is_not_baselined() {
-        assert_eq!(names(Rule::warned()), ADVISORY);
-        for rule in Rule::warned() {
+        assert_eq!(names(Rule::advisory_patterns()), ADVISORY);
+        for rule in Rule::advisory_patterns() {
             assert!(rule.is_advisory());
             assert!(!Rule::baselined().any(|baselined| baselined == rule));
         }

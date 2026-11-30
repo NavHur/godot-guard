@@ -239,7 +239,7 @@ fn pattern_rules(result: &mut FileResult, hits: &patterns::Hits) {
             locations: found.to_vec(),
         });
     }
-    for rule in Rule::warned() {
+    for rule in Rule::advisory_patterns() {
         for (line, message) in &hits[rule.name()] {
             result.problems.push(Problem::new(
                 &result.path,
