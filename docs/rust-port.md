@@ -101,9 +101,10 @@ cases a parity run found.
 
 Push a tag `v<version>`, where the version is `Cargo.toml`'s workspace version
 (the scaffolded `quality.yml` downloads that tag's binary). The `Release`
-workflow builds `godot-guard` for `x86_64-unknown-linux-gnu` and
-`aarch64-apple-darwin`, and attaches `godot-guard-<target>.tar.gz`, holding the
-single binary (gdformat and gdlint run inside it), to the tag's GitHub release.
+workflow builds `godot-guard` for `x86_64-unknown-linux-gnu`,
+`aarch64-unknown-linux-gnu`, and `aarch64-apple-darwin`, and attaches
+`godot-guard-<target>.tar.gz`, holding the single binary (gdformat and gdlint
+run inside it), to the tag's GitHub release.
 
 ## Working rules
 
