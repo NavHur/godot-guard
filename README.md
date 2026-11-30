@@ -27,16 +27,18 @@ tsc, Husky, and CI, with a ratchet baseline so existing code can adopt them.
 ## Install
 
 godot-guard is one Rust binary; gdformat and gdlint run inside it, so it needs
-no Python. Download a release build (Linux x86_64 or macOS arm64) onto PATH:
+no Python. Download a release build (Linux x86_64, Linux arm64, or macOS arm64)
+onto PATH:
 
 ```
 curl --fail --location \
-  https://github.com/PedroNavHur/godot-guard/releases/download/v0.7.0/godot-guard-aarch64-apple-darwin.tar.gz \
+  https://github.com/PedroNavHur/godot-guard/releases/download/v0.7.1/godot-guard-aarch64-apple-darwin.tar.gz \
   | tar --extract --gzip --directory ~/.local/bin
 ```
 
-On Linux use `godot-guard-x86_64-unknown-linux-gnu.tar.gz`. Elsewhere, build
-it: `cargo install --locked --git https://github.com/PedroNavHur/godot-guard --tag v0.7.0 godot-guard`.
+On Linux use `godot-guard-x86_64-unknown-linux-gnu.tar.gz` (x86_64) or
+`godot-guard-aarch64-unknown-linux-gnu.tar.gz` (arm64). Elsewhere, build
+it: `cargo install --locked --git https://github.com/PedroNavHur/godot-guard --tag v0.7.1 godot-guard`.
 Godot is found through `$GODOT`, `godot` or `godot4` on PATH, or
 `/Applications/Godot.app`.
 
