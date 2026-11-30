@@ -175,14 +175,16 @@ fn fast_gate_expands_directories() {
     );
 }
 
-/// A dangling `.gd` symlink in an expanded directory is left to the tools, as the check drops it.
+/// Non-file `.gd` entries in an expanded directory (a dangling link, a socket) are dropped by the check.
 #[test]
-fn fast_gate_check_ignores_dangling_script_links_in_directories() {
+fn fast_gate_check_ignores_non_file_script_entries_in_directories() {
     let repo = Repo::new(
         &[("scripts/ok.gd", CLEAN)],
         Some("gate:\n  format: false\n  lint: false\n"),
     );
     std::os::unix::fs::symlink("missing.gd", repo.root.join("scripts/dangling.gd")).unwrap();
+    let _socket =
+        std::os::unix::net::UnixListener::bind(repo.root.join("scripts/socket.gd")).unwrap();
     let run = repo.run(&["gate", "--fast", &repo.path("scripts")]);
     assert_eq!(run.status, 0, "{run:?}");
     assert!(
