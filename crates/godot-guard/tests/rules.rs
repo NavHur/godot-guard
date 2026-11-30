@@ -6,6 +6,7 @@ mod common;
 use std::os::unix::fs::symlink;
 
 use common::Repo;
+use godot_guard::catalogue::Rule;
 use godot_guard::config::Config;
 use godot_guard::rules::{self, FileResult, Surfaces};
 use godot_guard::scripts::Scripts;
@@ -31,7 +32,7 @@ fn boundary_lines(result: &FileResult) -> Vec<usize> {
     result
         .problems
         .iter()
-        .filter(|p| p.rule.name() == "boundary")
+        .filter(|p| p.rule == Rule::BOUNDARY)
         .map(|p| p.line)
         .collect()
 }
@@ -51,11 +52,11 @@ fn resource_chain_through_two_class_names_is_excluded() {
     let mut surfaces = Surfaces::new(&scripts, &repo.root, None);
     let sword = analyze(&config, "data/sword.gd", &mut surfaces, &scripts);
     let wide = analyze(&config, "ui/wide.gd", &mut surfaces, &scripts);
-    assert!(!sword.items.iter().any(|i| i.rule.name() == "interface-cap"));
+    assert!(!sword.items.iter().any(|i| i.rule == Rule::INTERFACE_CAP));
     let caps: Vec<usize> = wide
         .items
         .iter()
-        .filter(|i| i.rule.name() == "interface-cap")
+        .filter(|i| i.rule == Rule::INTERFACE_CAP)
         .map(|i| i.value)
         .collect();
     assert_eq!(caps, [11]);
@@ -120,7 +121,7 @@ fn forbidden_patterns_in_matching_paths() {
     let first = sim
         .problems
         .iter()
-        .find(|p| p.rule.name() == "boundary")
+        .find(|p| p.rule == Rule::BOUNDARY)
         .unwrap();
     assert!(
         first
@@ -132,10 +133,7 @@ fn forbidden_patterns_in_matching_paths() {
 }
 
 fn boundary_messages(result: &FileResult) -> Vec<(usize, String)> {
-    let boundary = result
-        .problems
-        .iter()
-        .filter(|p| p.rule.name() == "boundary");
+    let boundary = result.problems.iter().filter(|p| p.rule == Rule::BOUNDARY);
     boundary.map(|p| (p.line, p.message.clone())).collect()
 }
 
