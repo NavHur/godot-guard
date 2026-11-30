@@ -175,6 +175,22 @@ fn fast_gate_expands_directories() {
     );
 }
 
+/// A dangling `.gd` symlink in an expanded directory is left to the tools, as the check drops it.
+#[test]
+fn fast_gate_check_ignores_dangling_script_links_in_directories() {
+    let repo = Repo::new(
+        &[("scripts/ok.gd", CLEAN)],
+        Some("gate:\n  format: false\n  lint: false\n"),
+    );
+    std::os::unix::fs::symlink("missing.gd", repo.root.join("scripts/dangling.gd")).unwrap();
+    let run = repo.run(&["gate", "--fast", &repo.path("scripts")]);
+    assert_eq!(run.status, 0, "{run:?}");
+    assert!(
+        run.stdout.contains("0 errors, 0 warnings, 1 file\n"),
+        "{run:?}"
+    );
+}
+
 /// The skip notes reach stderr in argument order; tests/selection.rs covers which arguments are skipped.
 #[test]
 fn hidden_or_excluded_arguments_select_nothing() {

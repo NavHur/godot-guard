@@ -69,9 +69,18 @@ impl Scope {
         }
     }
 
-    /// Whether this covers every scanned script.
+    /// Whether this was requested as a full run, not an explicit or staged subset.
     pub fn is_full(&self) -> bool {
         self.extent == Extent::Every
+    }
+
+    /// A subset without the scripts missing under `root` (dangling links); a full run keeps its list.
+    pub fn existing_in(&self, root: &Path) -> Scope {
+        let mut scope = self.clone();
+        if !self.is_full() {
+            scope.scripts.retain(|script| root.join(script).exists());
+        }
+        scope
     }
 }
 
