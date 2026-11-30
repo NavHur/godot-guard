@@ -255,7 +255,7 @@ pub fn scanned_files(config: &Config) -> Vec<String> {
 }
 
 /// Whether a directory on the root-relative path is hidden; a trailing `/` marks the path itself as one.
-pub fn hidden(relative: &str) -> bool {
+fn hidden(relative: &str) -> bool {
     let parts: Vec<&str> = relative.split('/').collect();
     parts[..parts.len() - 1]
         .iter()
@@ -311,7 +311,7 @@ fn enters(entry: &fs::DirEntry, name: &str) -> bool {
 }
 
 /// `path.relative_to(root).as_posix()`, lexically; `.` components drop out as pathlib drops them.
-pub fn relative_posix(root: &Path, path: &Path) -> String {
+fn relative_posix(root: &Path, path: &Path) -> String {
     let relative = path.strip_prefix(root).unwrap_or(path);
     let parts: Vec<_> = relative
         .components()
