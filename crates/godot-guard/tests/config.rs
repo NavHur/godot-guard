@@ -5,6 +5,7 @@ mod common;
 use common::Repo;
 use godot_guard::catalogue::Rule;
 use godot_guard::config::{self, Jobs, Level, TestScript};
+use godot_guard::selection;
 
 fn repo(files: &[(&str, &str)], text: Option<&str>) -> Repo {
     Repo::new(files, text)
@@ -172,11 +173,11 @@ fn paths_and_exclude_select_scripts() {
         Some("paths: [./scripts, addons]\nexclude: [scripts/gen]\n"),
     );
     assert_eq!(
-        chosen.config().scanned_files(),
+        selection::scanned_files(&chosen.config()),
         ["addons/x/c.gd", "scripts/a.gd"]
     );
     assert_eq!(
-        repo(&files, None).config().scanned_files(),
+        selection::scanned_files(&repo(&files, None).config()),
         ["other/d.gd", "scripts/a.gd", "scripts/gen/b.gd"]
     );
 }
@@ -437,7 +438,7 @@ fn the_walk_lists_files_first_then_sorted_subdirectories_skipping_hidden_and_sym
         None,
     );
     std::os::unix::fs::symlink(repo.root.join("m"), repo.root.join("alias")).unwrap();
-    let walk = |start: &str| config::walk_scripts(&repo.root, &repo.root.join(start));
+    let walk = |start: &str| selection::walk_scripts(&repo.root, &repo.root.join(start));
     assert_eq!(walk(""), ["a.gd", "B/h.gd", "m/d.gd", "m/n/e.gd", "z/c.gd"]);
     assert_eq!(walk("m"), ["m/d.gd", "m/n/e.gd"]);
     assert_eq!(walk("a.gd"), ["a.gd"]);

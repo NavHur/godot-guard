@@ -6,8 +6,6 @@
 
 mod common;
 
-use std::fs;
-use std::os::unix::fs::symlink;
 use std::path::Path;
 
 use common::Repo;
@@ -177,6 +175,25 @@ fn fast_gate_expands_directories() {
     );
 }
 
+/// Non-file `.gd` entries in an expanded directory (a dangling link, a socket) are dropped by the check.
+#[test]
+fn fast_gate_check_ignores_non_file_script_entries_in_directories() {
+    let repo = Repo::new(
+        &[("scripts/ok.gd", CLEAN)],
+        Some("gate:\n  format: false\n  lint: false\n"),
+    );
+    std::os::unix::fs::symlink("missing.gd", repo.root.join("scripts/dangling.gd")).unwrap();
+    let _socket =
+        std::os::unix::net::UnixListener::bind(repo.root.join("scripts/socket.gd")).unwrap();
+    let run = repo.run(&["gate", "--fast", &repo.path("scripts")]);
+    assert_eq!(run.status, 0, "{run:?}");
+    assert!(
+        run.stdout.contains("0 errors, 0 warnings, 1 file\n"),
+        "{run:?}"
+    );
+}
+
+/// The skip notes reach stderr in argument order; tests/selection.rs covers which arguments are skipped.
 #[test]
 fn hidden_or_excluded_arguments_select_nothing() {
     let shim = directories();
@@ -195,50 +212,15 @@ fn hidden_or_excluded_arguments_select_nothing() {
         run.stdout,
         "godot-guard format: no GDScript files selected\n"
     );
-    for name in names {
-        assert!(run.stderr.contains(&format!("skipping {name}:")), "{run:?}");
-    }
-    assert!(
-        run.stderr
-            .contains("scripts/.hidden: hidden directories are not scanned"),
-        "{run:?}"
-    );
-    assert!(
-        run.stderr.contains("scripts/gen: it matches exclude"),
-        "{run:?}"
-    );
-}
-
-#[test]
-fn links_in_hidden_or_excluded_directories_select_nothing() {
-    let shim = directories();
-    for (name, target) in [
-        (".hidden/alias.gd", "../a.gd"),
-        (".hidden/directory", "../scripts"),
-        ("scripts/gen/alias.gd", "../d.gd"),
-    ] {
-        let path = shim.repo.root.join(name);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        symlink(target, path).unwrap();
-    }
-    let names = [
-        ".hidden/alias.gd",
-        ".hidden/directory",
-        ".hidden/directory/d.gd",
-        "scripts/gen/alias.gd",
-    ];
-    let paths: Vec<String> = names.iter().map(|name| shim.repo.path(name)).collect();
-    let mut args = vec!["format"];
-    args.extend(paths.iter().map(String::as_str));
-    let run = shim.run(&args);
-    assert_eq!(run.status, 0, "{run:?}");
     assert_eq!(
-        run.stdout,
-        "godot-guard format: no GDScript files selected\n"
+        run.stderr,
+        concat!(
+            "godot-guard: skipping scripts/.hidden: hidden directories are not scanned\n",
+            "godot-guard: skipping scripts/.hidden/f.gd: hidden directories are not scanned\n",
+            "godot-guard: skipping scripts/gen: it matches exclude\n",
+            "godot-guard: skipping scripts/gen/e.gd: it matches exclude\n",
+        )
     );
-    for name in names {
-        assert!(run.stderr.contains(&format!("skipping {name}:")), "{run:?}");
-    }
 }
 
 #[test]

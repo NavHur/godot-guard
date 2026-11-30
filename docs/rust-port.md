@@ -120,3 +120,5 @@ single binary (gdformat and gdlint run inside it), to the tag's GitHub release.
   by side. Keep its comments' meaning where they still hold.
   Allowed deviation: `catalogue.rs` holds every rule's facts in one `Rule`
   type, where 0.4.0 spreads them over string tables in several modules.
+  Allowed deviation: `selection.rs` holds the script selection that 0.4.0
+  spreads over `config.py`, `check.py`, and `snapshot.py`.
