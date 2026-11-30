@@ -1,50 +1,15 @@
 //! The selected staged scripts as they will be committed, exported from the git index for the pre-commit gate.
 
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 use crate::config::{BASELINE_NAME, Config};
 use crate::error::{Failure, Result};
 use crate::selection::is_script;
-use crate::tools::Scratch;
+use crate::tools::{Scratch, git};
 
 /// Each tool takes the first of its names found from the working directory upward.
 const TOOL_CONFIGS: [[&str; 2]; 2] = [["gdlintrc", ".gdlintrc"], ["gdformatrc", ".gdformatrc"]];
-
-/// git's stdout; a failed git is a crash, as 0.4.0's `check=True` is.
-pub(crate) fn git(config: &Config, args: &[&str], stdin: Option<&str>) -> Result<String> {
-    let mut child = Command::new("git")
-        .args(args)
-        .current_dir(&config.root)
-        .stdin(if stdin.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| Failure::crash("git", e))?;
-    if let Some(input) = stdin {
-        let mut pipe = child.stdin.take().expect("a piped stdin");
-        pipe.write_all(input.as_bytes())
-            .map_err(|e| Failure::crash("git", e))?;
-    }
-    let output = child
-        .wait_with_output()
-        .map_err(|e| Failure::crash("git", e))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(Failure::Crash(format!(
-            "git {} failed: {}",
-            args.join(" "),
-            stderr.trim_end()
-        )));
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
-}
 
 /// Scripts in the index below the root, submodules' included, other than `chosen` and hidden ones.
 pub fn indexed(config: &Config, chosen: &[String]) -> Result<Vec<String>> {

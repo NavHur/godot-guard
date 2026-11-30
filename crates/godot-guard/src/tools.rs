@@ -17,6 +17,7 @@ use std::sync::{LazyLock, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::config::Config;
 use crate::error::{Failure, Result};
 
 pub const MAC_GODOT: &str = "/Applications/Godot.app/Contents/MacOS/Godot";
@@ -410,4 +411,37 @@ pub fn read_lines(reader: impl Read) -> Vec<String> {
     echo_lines(reader, &mut |line: &str| lines.push(line.to_owned()))
         .expect("in-memory reads succeed");
     lines
+}
+
+/// git's stdout; a failed git is a crash, as 0.4.0's `check=True` is.
+pub(crate) fn git(config: &Config, args: &[&str], stdin: Option<&str>) -> Result<String> {
+    let mut child = Command::new("git")
+        .args(args)
+        .current_dir(&config.root)
+        .stdin(if stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| Failure::crash("git", e))?;
+    if let Some(input) = stdin {
+        let mut pipe = child.stdin.take().expect("a piped stdin");
+        pipe.write_all(input.as_bytes())
+            .map_err(|e| Failure::crash("git", e))?;
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|e| Failure::crash("git", e))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(Failure::Crash(format!(
+            "git {} failed: {}",
+            args.join(" "),
+            stderr.trim_end()
+        )));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }

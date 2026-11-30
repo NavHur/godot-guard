@@ -9,7 +9,7 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::config::{Config, matches};
 use crate::error::Result;
-use crate::snapshot::git;
+use crate::tools::git;
 
 const SYMLINK_MODE: &str = "120000";
 
