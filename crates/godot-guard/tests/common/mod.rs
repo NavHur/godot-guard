@@ -10,6 +10,7 @@ use std::process::Command;
 use std::collections::BTreeMap;
 
 use godot_guard::baseline::{self, Data};
+use godot_guard::catalogue::Rule;
 use godot_guard::check::{self, BaselineMode, Request};
 use godot_guard::config::{self, Config};
 use godot_guard::godot_warnings::{ERROR, REQUIRED};
@@ -128,7 +129,7 @@ pub fn branches(name: &str, count: usize) -> String {
 
 pub fn record(config: &Config, rule: &str, entries: &[(&str, i64)]) {
     let mut data = Data::empty();
-    data.rule_mut(rule)
+    data.rule_mut(Rule::named(rule).expect("a rule name"))
         .extend(entries.iter().map(|(key, value)| (key.to_string(), *value)));
     baseline::write(&config.baseline_path(), &data).unwrap();
 }
@@ -136,7 +137,7 @@ pub fn record(config: &Config, rule: &str, entries: &[(&str, i64)]) {
 pub fn recorded(config: &Config, rule: &str) -> BTreeMap<String, i64> {
     baseline::load(&config.baseline_path())
         .unwrap()
-        .rule(rule)
+        .rule(Rule::named(rule).expect("a rule name"))
         .clone()
 }
 

@@ -4,60 +4,33 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
-use gdrules::patterns::COUNTED;
-
-use crate::config::{BASELINE_NAME, Config, Level, Limit};
+use crate::catalogue::Rule;
+use crate::config::{BASELINE_NAME, Config, Level};
 use crate::error::{Failure, Result};
 use crate::json::{self, Json};
 use crate::rules::{FileResult, Item, Problem};
-use crate::settings::baselined;
 use pycompat::{builtins, string};
-
-const TREE_RULES: [&str; 2] = ["cognitive-complexity", "cyclomatic-complexity"];
 
 /// The limit an item's value is checked against. Counted rules (long-comment, the pattern rules) count
 /// hits, so any is over.
-pub fn limit(config: &Config, rule: &str) -> i64 {
-    limit_of(rule).map_or(0, |limit| config.limits.get(limit))
-}
-
-fn limit_of(rule: &str) -> Option<Limit> {
-    match rule {
-        "cognitive-complexity" => Some(Limit::Cognitive),
-        "cyclomatic-complexity" => Some(Limit::Cyclomatic),
-        "interface-cap" => Some(Limit::Inputs),
-        _ => None,
-    }
-}
-
-/// File rules key by path; function names never hold `::`, so the path ends at the last one.
-pub fn item_path<'a>(rule: &str, key: &'a str) -> &'a str {
-    match key.rsplit_once("::") {
-        Some((path, _)) if TREE_RULES.contains(&rule) => path,
-        _ => key,
-    }
-}
-
-/// Measured on the parse tree: a file that fails to parse has no item, so its entries are not missing.
-fn is_parsed_rule(rule: &str) -> bool {
-    TREE_RULES.contains(&rule) || COUNTED.iter().any(|(counted, _)| *counted == rule)
+pub fn limit(config: &Config, rule: Rule) -> i64 {
+    rule.limit().map_or(0, |limit| config.limits.get(limit))
 }
 
 /// Recorded values by key, per baselined rule in the file's order.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Data(Vec<(&'static str, BTreeMap<String, i64>)>);
+pub struct Data(Vec<(Rule, BTreeMap<String, i64>)>);
 
 impl Data {
     pub fn empty() -> Data {
         Data(
-            baselined()
-                .into_iter()
+            Rule::baselined()
                 .map(|rule| (rule, BTreeMap::new()))
                 .collect(),
         )
     }
 
-    pub fn rule(&self, rule: &str) -> &BTreeMap<String, i64> {
+    pub fn rule(&self, rule: Rule) -> &BTreeMap<String, i64> {
         &self
             .0
             .iter()
@@ -66,7 +39,7 @@ impl Data {
             .1
     }
 
-    pub fn rule_mut(&mut self, rule: &str) -> &mut BTreeMap<String, i64> {
+    pub fn rule_mut(&mut self, rule: Rule) -> &mut BTreeMap<String, i64> {
         &mut self
             .0
             .iter_mut()
@@ -76,7 +49,7 @@ impl Data {
     }
 
     /// (rule, key, recorded) for every entry, keys sorted within each rule.
-    pub fn entries(&self) -> impl Iterator<Item = (&'static str, &str, i64)> {
+    pub fn entries(&self) -> impl Iterator<Item = (Rule, &str, i64)> {
         self.0.iter().flat_map(|(rule, keys)| {
             keys.iter()
                 .map(move |(key, recorded)| (*rule, key.as_str(), *recorded))
@@ -98,7 +71,7 @@ impl Data {
 }
 
 /// ceiling: 0.4.0 compares any JSON number it finds; this reads whole numbers only and stops on others.
-fn recorded(rule: &str, key: &str, value: &serde_json::Value) -> Result<i64> {
+fn recorded(rule: Rule, key: &str, value: &serde_json::Value) -> Result<i64> {
     value.as_i64().ok_or_else(|| {
         Failure::Crash(format!(
             "{BASELINE_NAME}: {rule} {key:?} is not a whole number: {value}"
@@ -117,8 +90,8 @@ pub fn load(path: &Path) -> Result<Data> {
     let object = parsed
         .as_object()
         .ok_or_else(|| Failure::crash(BASELINE_NAME, "not a JSON object"))?;
-    for rule in baselined() {
-        let Some(keys) = object.get(rule) else {
+    for rule in Rule::baselined() {
+        let Some(keys) = object.get(rule.name()) else {
             continue;
         };
         let keys = keys
@@ -145,7 +118,7 @@ fn entry_line(text: &str, key: &str) -> usize {
 }
 
 /// Current values by (rule, key), and the paths that failed to parse.
-fn measured(results: &[FileResult]) -> (HashMap<(&'static str, &str), usize>, HashSet<&str>) {
+fn measured(results: &[FileResult]) -> (HashMap<(Rule, &str), usize>, HashSet<&str>) {
     let current = results
         .iter()
         .flat_map(|r| &r.items)
@@ -159,18 +132,19 @@ fn measured(results: &[FileResult]) -> (HashMap<(&'static str, &str), usize>, Ha
     (current, unparsed)
 }
 
-/// A missing entry counts when its file is in the subset and parsed.
+/// A missing entry counts when its file is in the subset and, for a rule measured on the parse tree, when
+/// that file parsed.
 fn in_scope(
-    rule: &str,
+    rule: Rule,
     key: &str,
     subset: Option<&HashSet<String>>,
     unparsed: &HashSet<&str>,
 ) -> bool {
-    let path = item_path(rule, key);
+    let path = rule.item_path(key);
     if subset.is_some_and(|subset| !subset.contains(path)) {
         return false;
     }
-    !(is_parsed_rule(rule) && unparsed.contains(path))
+    !(rule.needs_parse() && unparsed.contains(path))
 }
 
 /// Compares measured items with their limits and the baseline.
@@ -260,15 +234,15 @@ impl<'a> Judge<'a> {
         let (present, unparsed) = measured(results);
         self.data
             .entries()
-            .filter(|(rule, _, _)| self.config.level(rule) != Level::Off)
+            .filter(|(rule, _, _)| self.config.level(*rule) != Level::Off)
             .filter(|(rule, key, _)| {
-                !present.contains_key(&(*rule, *key)) && in_scope(rule, key, subset, &unparsed)
+                !present.contains_key(&(*rule, *key)) && in_scope(*rule, key, subset, &unparsed)
             })
             .map(|(rule, key, _)| self.gone(rule, key))
             .collect()
     }
 
-    fn gone(&self, rule: &'static str, key: &str) -> Problem {
+    fn gone(&self, rule: Rule, key: &str) -> Problem {
         let message = format!(
             "baseline entry {} no longer exists: remove it with `godot-guard baseline`",
             builtins::repr(key)
@@ -317,7 +291,7 @@ pub fn tighten(config: &Config, data: &Data, results: &[FileResult]) -> (Data, V
 }
 
 fn settle(
-    rule: &str,
+    rule: Rule,
     key: &str,
     recorded: i64,
     value: Option<i64>,

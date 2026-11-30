@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::catalogue::Rule;
 use crate::error::{Failure, Result};
 use crate::fnmatch::Pattern;
 use crate::settings;
@@ -140,7 +141,7 @@ pub struct Config {
     pub exclude: Vec<Pattern>,
     pub limits: Limits,
     /// Every rule with its level, in 0.4.0's order.
-    pub rules: Vec<(&'static str, Level)>,
+    pub rules: Vec<(Rule, Level)>,
     pub boundaries: Vec<Boundary>,
     pub relaxed_warnings: Vec<String>,
     pub gate: Gate,
@@ -162,7 +163,7 @@ impl Config {
                 comment_lines: 2,
                 inputs: 8,
             },
-            rules: settings::DEFAULT_RULES.to_vec(),
+            rules: Rule::defaults().collect(),
             boundaries: Vec::new(),
             relaxed_warnings: Vec::new(),
             gate: Gate {
@@ -184,7 +185,7 @@ impl Config {
     }
 
     /// The rule's level; a rule without a setting, such as `boundary`, is an error.
-    pub fn level(&self, rule: &str) -> Level {
+    pub fn level(&self, rule: Rule) -> Level {
         self.rules
             .iter()
             .find(|(name, _)| *name == rule)

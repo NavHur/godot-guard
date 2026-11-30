@@ -4,6 +4,7 @@ mod common;
 
 use common::{Repo, branches, check, entries, record, recorded, update};
 use godot_guard::baseline::{self, Data};
+use godot_guard::catalogue::Rule;
 use godot_guard::check::BaselineMode;
 use godot_guard::config::Config;
 use godot_guard::rules::{self, Surfaces};
@@ -221,19 +222,10 @@ fn repeated_names_are_numbered() {
     let keys: Vec<&str> = results[0]
         .items
         .iter()
-        .filter(|i| i.rule == "cyclomatic-complexity")
+        .filter(|i| i.rule == Rule::CYCLOMATIC_COMPLEXITY)
         .map(|i| i.key.as_str())
         .collect();
     assert_eq!(keys, ["a.gd::f#1", "a.gd::f#2"]);
-}
-
-#[test]
-fn paths_holding_the_key_separator() {
-    assert_eq!(
-        baseline::item_path("cognitive-complexity", "a::b.gd::Inner.work"),
-        "a::b.gd"
-    );
-    assert_eq!(baseline::item_path("long-comment", "a::b.gd"), "a::b.gd");
 }
 
 #[test]
@@ -244,9 +236,10 @@ fn subset_check_reports_a_missing_function_in_such_a_file() {
     );
     let config = repo.config();
     let mut data = Data::empty();
-    data.rule_mut("cognitive-complexity")
+    data.rule_mut(Rule::COGNITIVE_COMPLEXITY)
         .insert("a::b.gd::work".into(), 3);
-    data.rule_mut("interface-cap").insert("a::b.gd".into(), 9);
+    data.rule_mut(Rule::INTERFACE_CAP)
+        .insert("a::b.gd".into(), 9);
     baseline::write(&config.baseline_path(), &data).unwrap();
     let (status, output) = check(&config, Some(vec![repo.path("a::b.gd")]));
     assert_eq!(status, 1);

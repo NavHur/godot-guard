@@ -7,12 +7,12 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::analyzer_config;
 use crate::baseline::{self, Judge};
+use crate::catalogue::Rule;
 use crate::config::{BASELINE_NAME, Config, Level, hidden, matches, relative_posix, walk_scripts};
 use crate::error::Result;
 use crate::json::{self, Json};
 use crate::rules::{self, FileResult, Problem, Surfaces};
 use crate::scripts::Scripts;
-use crate::settings::baselined;
 
 const JSON_VERSION: i64 = 1;
 
@@ -217,7 +217,7 @@ fn report(config: &Config, paths: &[String], problems: &[Problem]) -> Json {
                 "line".into(),
                 Json::Int(i64::try_from(p.line).expect("a line fits in i64")),
             ),
-            ("rule".into(), text(p.rule)),
+            ("rule".into(), text(p.rule.name())),
             ("level".into(), text(p.level.as_str())),
             ("message".into(), text(&p.message)),
         ])
@@ -285,8 +285,7 @@ fn record_all(config: &Config, path: &Path, scripts: &Scripts) -> Result<(i32, S
     let results = measure(config, &config.scanned_files(), None, scripts)?;
     let data = baseline::violations(config, &results);
     baseline::write(path, &data)?;
-    let counts: Vec<String> = baselined()
-        .into_iter()
+    let counts: Vec<String> = Rule::baselined()
         .map(|rule| format!("{rule} {}", data.rule(rule).len()))
         .collect();
     Ok((0, format!("wrote {BASELINE_NAME}: {}\n", counts.join(", "))))

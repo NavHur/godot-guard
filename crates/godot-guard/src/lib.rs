@@ -3,6 +3,7 @@
 pub mod analyzer_config;
 pub mod argparse;
 pub mod baseline;
+pub mod catalogue;
 pub mod check;
 pub mod cli;
 pub mod comments;

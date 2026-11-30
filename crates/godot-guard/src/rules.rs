@@ -12,6 +12,7 @@ use gdrules::complexity::{self, Function};
 use gdrules::patterns;
 use rayon::prelude::*;
 
+use crate::catalogue::Rule;
 use crate::comments;
 use crate::config::{Boundary, Config, Level, matches, walk_scripts};
 use crate::error::{Failure, Result};
@@ -25,7 +26,7 @@ pub struct Problem {
     pub path: String,
     pub line: usize,
     pub message: String,
-    pub rule: &'static str,
+    pub rule: Rule,
     pub level: Level,
 }
 
@@ -34,7 +35,7 @@ impl Problem {
         path: impl Into<String>,
         line: usize,
         message: String,
-        rule: &'static str,
+        rule: Rule,
         level: Level,
     ) -> Problem {
         Problem {
@@ -60,7 +61,7 @@ impl fmt::Display for Problem {
 /// One baselined measurement: a value checked against a limit and the baseline.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item {
-    pub rule: &'static str,
+    pub rule: Rule,
     pub key: String,
     pub path: String,
     pub line: usize,
@@ -138,19 +139,19 @@ fn classes(surfaces: &[Surface]) -> HashMap<String, Surface> {
 
 fn function_metrics(path: &str, name: &str, function: &Function) -> Vec<Item> {
     let metrics = [
-        ("cognitive", function.cognitive),
-        ("cyclomatic", Some(function.cyclomatic)),
+        ("cognitive", Rule::COGNITIVE_COMPLEXITY, function.cognitive),
+        (
+            "cyclomatic",
+            Rule::CYCLOMATIC_COMPLEXITY,
+            Some(function.cyclomatic),
+        ),
     ];
     metrics
         .into_iter()
-        .filter_map(|(metric, value)| {
+        .filter_map(|(metric, rule, value)| {
             let value = value?;
             Some(Item {
-                rule: if metric == "cognitive" {
-                    "cognitive-complexity"
-                } else {
-                    "cyclomatic-complexity"
-                },
+                rule,
                 key: format!("{path}::{name}"),
                 path: path.to_owned(),
                 line: function.line,
@@ -202,7 +203,7 @@ fn tree_rules(result: &mut FileResult, parsed: &Parsed) {
                 &result.path,
                 *line,
                 message,
-                "parse-error",
+                Rule::PARSE_ERROR,
                 Level::Error,
             ));
             return;
@@ -217,7 +218,7 @@ fn tree_rules(result: &mut FileResult, parsed: &Parsed) {
             &result.path,
             line,
             message,
-            "nested-ternary",
+            Rule::NESTED_TERNARY,
             Level::Warn,
         ));
     }
@@ -226,8 +227,8 @@ fn tree_rules(result: &mut FileResult, parsed: &Parsed) {
 
 /// One counted item per file for each COUNTED rule, located at its hits; a warning per ADVISORY hit.
 fn pattern_rules(result: &mut FileResult, hits: &patterns::Hits) {
-    for (rule, noun) in patterns::COUNTED {
-        let found = hits.get(rule).unwrap_or_default();
+    for (rule, noun) in Rule::counted() {
+        let found = &hits[rule.name()];
         result.items.push(Item {
             rule,
             key: result.path.clone(),
@@ -238,8 +239,8 @@ fn pattern_rules(result: &mut FileResult, hits: &patterns::Hits) {
             locations: found.to_vec(),
         });
     }
-    for rule in patterns::ADVISORY {
-        for (line, message) in hits.get(rule).unwrap_or_default() {
+    for rule in Rule::advisory_patterns() {
+        for (line, message) in &hits[rule.name()] {
             result.problems.push(Problem::new(
                 &result.path,
                 *line,
@@ -255,7 +256,7 @@ fn comment_item(config: &Config, path: &str, source: &str) -> Item {
     let cap = config.limits.comment_lines;
     let found = comments::long_comments(source, cap);
     Item {
-        rule: "long-comment",
+        rule: Rule::LONG_COMMENT,
         key: path.to_owned(),
         path: path.to_owned(),
         line: found.first().map_or(1, |c| c.line),
@@ -293,7 +294,7 @@ fn boundary_hits(entry: &Boundary, path: &str, lines: &[&str]) -> Result<Vec<Pro
         for pattern in &entry.forbid {
             let found = forbidden_message(entry, pattern, code)?;
             let problem =
-                |message| Problem::new(path, index + 1, message, "boundary", Level::Error);
+                |message| Problem::new(path, index + 1, message, Rule::BOUNDARY, Level::Error);
             problems.extend(found.map(problem));
         }
     }
@@ -374,7 +375,7 @@ pub fn analyze(
                     String::new()
                 };
                 result.items.push(Item {
-                    rule: "interface-cap",
+                    rule: Rule::INTERFACE_CAP,
                     key: result.path.clone(),
                     path: result.path.clone(),
                     line: 1,

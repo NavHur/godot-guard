@@ -1,28 +1,15 @@
 //! Validate a loaded `.godot-guard.yml` against the defaults, in 0.4.0's order and with its messages,
 //! and apply it to a `Config`.
 
+use crate::catalogue::Rule;
 use crate::config::{AUTO, Boundary, CONFIG_NAME, Config, Jobs, Level, Limit, TestScript};
 use crate::error::{Failure, Result};
 use crate::fnmatch::Pattern;
 use crate::godot_warnings;
 use crate::yaml::Value;
-use gdrules::patterns::{ADVISORY as PATTERN_ADVISORY, COUNTED};
 use pycompat::{builtins, string};
 
 pub const DEFAULT_EXCLUDE: [&str; 2] = ["addons/**", ".godot/**"];
-pub const DEFAULT_RULES: [(&str, Level); 11] = [
-    ("cognitive-complexity", Level::Error),
-    ("cyclomatic-complexity", Level::Error),
-    ("long-comment", Level::Error),
-    ("interface-cap", Level::Error),
-    ("nested-ternary", Level::Warn),
-    ("analyzer-config", Level::Error),
-    ("lookup-in-hot-path", Level::Error),
-    ("load-in-hot-path", Level::Error),
-    ("private-export", Level::Error),
-    ("self-assign", Level::Error),
-    ("per-frame-allocation", Level::Warn),
-];
 const TOP_KEYS: [&str; 7] = [
     "paths",
     "exclude",
@@ -46,27 +33,6 @@ const GATE_KEYS: [&str; 9] = [
 const BOUNDARY_KEYS: [&str; 4] = ["name", "paths", "forbid", "message"];
 const TEST_KEYS: [&str; 2] = ["script", "shards"];
 const LEVELS: [Level; 3] = [Level::Error, Level::Warn, Level::Off];
-
-/// The baselined rules, in the baseline file's order.
-pub fn baselined() -> Vec<&'static str> {
-    let fixed = [
-        "cognitive-complexity",
-        "cyclomatic-complexity",
-        "long-comment",
-        "interface-cap",
-    ];
-    fixed
-        .into_iter()
-        .chain(COUNTED.iter().map(|(rule, _)| *rule))
-        .collect()
-}
-
-/// Rules that may only warn.
-pub fn advisory() -> Vec<&'static str> {
-    std::iter::once("nested-ternary")
-        .chain(PATTERN_ADVISORY.iter().copied())
-        .collect()
-}
 
 fn fail(message: impl Into<String>) -> Failure {
     Failure::Config(format!("{CONFIG_NAME}: {}", message.into()))
@@ -183,7 +149,8 @@ pub fn apply(config: &mut Config, data: Option<Value>) -> Result<()> {
         None => None,
     };
     let limits = section(&data, "limits", &Limit::names())?;
-    let rules = section(&data, "rules", &DEFAULT_RULES.map(|(rule, _)| rule))?;
+    let rule_names: Vec<&str> = Rule::defaults().map(|(rule, _)| rule.name()).collect();
+    let rules = section(&data, "rules", &rule_names)?;
     let gate = section(&data, "gate", &GATE_KEYS)?;
     let boundaries = match given(&data, "boundaries") {
         None => Vec::new(),
@@ -291,7 +258,7 @@ fn validate_limits(config: &mut Config, given: &[(&str, &Value)]) -> Result<()> 
 
 fn validate_rules(config: &mut Config, given: &[(&str, &Value)]) -> Result<()> {
     for (rule, level) in config.rules.iter_mut() {
-        let Some((_, value)) = given.iter().find(|(key, _)| key == rule) else {
+        let Some((_, value)) = given.iter().find(|(key, _)| *key == rule.name()) else {
             continue;
         };
         // YAML 1.1 reads a bare `off` as false.
@@ -303,8 +270,9 @@ fn validate_rules(config: &mut Config, given: &[(&str, &Value)]) -> Result<()> {
         *level =
             parsed.ok_or_else(|| fail(format!("rules.{rule} must be one of error, warn, off")))?;
     }
-    for rule in advisory() {
-        expect(config.level(rule) != Level::Error, || {
+    let advisory = config.rules.iter().filter(|(rule, _)| rule.is_advisory());
+    for (rule, level) in advisory {
+        expect(*level != Level::Error, || {
             format!("rules.{rule} is advisory: use warn or off")
         })?;
     }
@@ -419,19 +387,5 @@ mod tests {
         assert_eq!(normalize(" ./scripts/ "), "scripts");
         assert_eq!(normalize("././a"), "a");
         assert_eq!(normalize("./"), ".");
-    }
-
-    #[test]
-    fn the_baselined_rules_keep_their_order() {
-        assert_eq!(
-            baselined()[..4],
-            [
-                "cognitive-complexity",
-                "cyclomatic-complexity",
-                "long-comment",
-                "interface-cap"
-            ]
-        );
-        assert_eq!(baselined().len(), 8);
     }
 }
