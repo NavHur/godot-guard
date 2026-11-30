@@ -229,15 +229,6 @@ fn repeated_names_are_numbered() {
 }
 
 #[test]
-fn paths_holding_the_key_separator() {
-    assert_eq!(
-        Rule::COGNITIVE_COMPLEXITY.item_path("a::b.gd::Inner.work"),
-        "a::b.gd"
-    );
-    assert_eq!(Rule::LONG_COMMENT.item_path("a::b.gd"), "a::b.gd");
-}
-
-#[test]
 fn subset_check_reports_a_missing_function_in_such_a_file() {
     let repo = Repo::new(
         &[("a::b.gd", "extends Resource\n\n\nfunc calm():\n\tpass\n")],

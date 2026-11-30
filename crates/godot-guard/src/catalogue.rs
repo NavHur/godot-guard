@@ -8,7 +8,7 @@ use gdrules::patterns::{ADVISORY, COUNTED};
 
 use crate::config::{Level, Limit};
 
-/// A rule in the catalogue. Names are parsed into one at the boundary and rendered back only in output.
+/// A rule in the catalogue: an index into it, rendered as its name.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Rule(usize);
 
@@ -170,7 +170,7 @@ impl Rule {
 
     /// gdrules' counted pattern rules, with the noun their count labels.
     pub fn counted() -> impl Iterator<Item = (Rule, &'static str)> {
-        (FIRST_COUNTED..)
+        (FIRST_COUNTED..FIRST_ADVISORY)
             .map(Rule)
             .zip(COUNTED.map(|(_, noun)| noun))
     }

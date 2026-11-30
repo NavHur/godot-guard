@@ -132,7 +132,8 @@ fn measured(results: &[FileResult]) -> (HashMap<(Rule, &str), usize>, HashSet<&s
     (current, unparsed)
 }
 
-/// A missing entry counts when its file is in the subset and parsed.
+/// A missing entry counts when its file is in the subset and, for a rule measured on the parse tree, when
+/// that file parsed.
 fn in_scope(
     rule: Rule,
     key: &str,

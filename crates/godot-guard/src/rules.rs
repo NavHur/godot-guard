@@ -228,7 +228,7 @@ fn tree_rules(result: &mut FileResult, parsed: &Parsed) {
 /// One counted item per file for each COUNTED rule, located at its hits; a warning per ADVISORY hit.
 fn pattern_rules(result: &mut FileResult, hits: &patterns::Hits) {
     for (rule, noun) in Rule::counted() {
-        let found = hits.get(rule.name()).unwrap_or_default();
+        let found = &hits[rule.name()];
         result.items.push(Item {
             rule,
             key: result.path.clone(),
@@ -240,7 +240,7 @@ fn pattern_rules(result: &mut FileResult, hits: &patterns::Hits) {
         });
     }
     for rule in Rule::warned() {
-        for (line, message) in hits.get(rule.name()).unwrap_or_default() {
+        for (line, message) in &hits[rule.name()] {
             result.problems.push(Problem::new(
                 &result.path,
                 *line,
