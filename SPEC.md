@@ -298,8 +298,10 @@ directly. `.githooks/pre-push`: the same with `gate` (full). `init` runs
 
 `.github/workflows/quality.yml`: checkout, setup-python 3.12,
 `pip install -r tools/requirements-lint.txt`,
-`chickensoft-games/setup-godot@v2` with the version read from
+`chickensoft-games/setup-godot` v2 with the version read from
 `project.godot`'s `config/features` (fallback 4.7.1), `godot-guard gate`.
+All remote action refs in the generated workflow use full commit SHAs with
+version comments. Enable Dependabot in the consuming repository to update them.
 Match hexstead's current workflow (timeouts, `use-dotnet: false`,
 `include-templates: false`).
 

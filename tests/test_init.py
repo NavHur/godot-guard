@@ -40,6 +40,14 @@ class InitTest(unittest.TestCase):
         status, output = captured(init, root)
         self.assertEqual(output.count("skipped"), 5)
 
+    def test_scaffolded_workflow_pins_actions(self):
+        captured(init, self.repo.root)
+        workflow = (self.repo.root / ".github" / "workflows" / "quality.yml").read_text()
+        refs = [line.strip() for line in workflow.splitlines() if line.strip().startswith("- uses: ")]
+        self.assertTrue(refs)
+        for ref in refs:
+            self.assertRegex(ref, r"@[0-9a-f]{40} # v\d+\.\d+\.\d+$")
+
     def test_newer_minor_version_is_used_as_is(self):
         self.repo.write("project.godot", 'config/features=PackedStringArray("4.8", "Forward Plus")\n')
         captured(init, self.repo.root)
