@@ -11,4 +11,4 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
-      - uses: NavHur/actions/file-size@2d0e59c1ba0d73b1a4a7b08d0db5c8e67292ea98 # main
+      - uses: NavHur/actions/file-size@2d0e59c1ba0d73b1a4a7b08d0db5c8e67292ea98 # v1.0.0
