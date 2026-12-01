@@ -8,8 +8,9 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same branch or pull request cancels this run, main included: only the latest commit is checked.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

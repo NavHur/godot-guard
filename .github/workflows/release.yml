@@ -7,6 +7,12 @@ on:
 permissions:
   contents: read
 
+# One run per tag, never cancelled: a re-pushed tag waits for the run in flight instead of cutting it off or replacing it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+  queue: max
+
 jobs:
   build:
     name: build ${{ matrix.target }}
