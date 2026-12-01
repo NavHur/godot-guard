@@ -8,10 +8,10 @@ jobs:
     name: Complexity check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
-      - uses: NavHur/actions/complexity@main
+      - uses: NavHur/actions/complexity@2d0e59c1ba0d73b1a4a7b08d0db5c8e67292ea98 # main
       - name: Check the whole tree
         env:
           # Reuse the pinned scorers installed by the complexity action above.
