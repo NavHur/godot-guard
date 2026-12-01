@@ -120,6 +120,22 @@ fn ci_installs_the_release_binary_without_python() {
 }
 
 #[test]
+fn scaffolded_workflow_pins_actions() {
+    let repo = init_repo();
+    assert_eq!(repo.run(&["init"]).status, 0);
+    let workflow = read(&repo.root, ".github/workflows/quality.yml");
+    let refs: Vec<_> = workflow
+        .lines()
+        .filter_map(|line| line.trim().trim_start_matches("- ").strip_prefix("uses: "))
+        .collect();
+    assert!(!refs.is_empty());
+    let pinned = regex::Regex::new(r"@[0-9a-f]{40} # v\d+\.\d+\.\d+$").unwrap();
+    for action in refs {
+        assert!(pinned.is_match(action), "{action}");
+    }
+}
+
+#[test]
 fn init_without_a_requirements_file_writes_none() {
     let repo = Repo::new(&[], None);
     assert!(
