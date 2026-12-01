@@ -126,7 +126,7 @@ fn scaffolded_workflow_pins_actions() {
     let workflow = read(&repo.root, ".github/workflows/quality.yml");
     let refs: Vec<_> = workflow
         .lines()
-        .filter_map(|line| line.trim().strip_prefix("- uses: "))
+        .filter_map(|line| line.trim().trim_start_matches("- ").strip_prefix("uses: "))
         .collect();
     assert!(!refs.is_empty());
     let pinned = regex::Regex::new(r"@[0-9a-f]{40} # v\d+\.\d+\.\d+$").unwrap();

@@ -43,7 +43,8 @@ class InitTest(unittest.TestCase):
     def test_scaffolded_workflow_pins_actions(self):
         captured(init, self.repo.root)
         workflow = (self.repo.root / ".github" / "workflows" / "quality.yml").read_text()
-        refs = [line.strip() for line in workflow.splitlines() if line.strip().startswith("- uses: ")]
+        steps = [line.strip().removeprefix("- ") for line in workflow.splitlines()]
+        refs = [line for line in steps if line.startswith("uses: ")]
         self.assertTrue(refs)
         for ref in refs:
             self.assertRegex(ref, r"@[0-9a-f]{40} # v\d+\.\d+\.\d+$")
