@@ -1,6 +1,7 @@
 name: CI
 
-# Light checks on pull requests ready for review (drafts skip); the full set on each push to main. No scheduled runs.
+# Light checks on pull requests ready for review (drafts skip): the Python tests and checks. Each push to main also
+# runs the Rust job. No scheduled runs.
 on:
   push:
     branches: [main]
@@ -17,8 +18,9 @@ concurrency:
 
 jobs:
   test:
-    # Full check: main pushes only.
-    if: github.event_name == 'push'
+    # Light check: ready pull requests and main pushes. The main ruleset requires test (3.9) and test (3.13);
+    # a job skipped by `if` never expands its matrix, so those checks would wait forever. The suite takes ~20 s.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     # GitHub-hosted on purpose: this repo is public, so fork PRs must never reach a self-hosted runner.
     # 24.04, not latest: setup-python has no 3.9 build for Ubuntu 26.04.
     runs-on: ubuntu-24.04
