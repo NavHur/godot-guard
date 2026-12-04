@@ -33,7 +33,7 @@ the details).
   checking a subset. Key: `path`.
 - **nested-ternary**: a conditional expression with another conditional in
   its condition or either branch, including parenthesized forms. Report the
-  outer one once. Never baselined, never fails the run.
+  outer one once. Never baselined. Warns by default; `error` fails the run.
 - **boundary**: config entries like
 
   ```yaml
@@ -96,6 +96,6 @@ its own line. A file that fails to parse keeps its entries.
 - **self-assign**: `x = x`, the two sides equal as parse trees (`self.a =
   self.a` too). Compound assignment (`x += x`) passes.
 - **per-frame-allocation**: an array or dictionary literal or a `.new()` call
-  in a frame function. Advisory like nested-ternary: a warning, never
+  in a frame function. Advisory: a warning, never
   baselined, never a failure; `error` is a config error.
   pedro-best-practices `godot/per-frame-allocation`.

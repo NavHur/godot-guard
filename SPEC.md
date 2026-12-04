@@ -19,7 +19,7 @@ hexstead (`PedroNavHur/hexstead`) and wingmen (`PedroNavHur/heavenrest`).
 | `max-lines` | none: fleet's `file-size` check caps every file at 20,000 bytes, in any language | fleet |
 | `no-long-comment` | `long-comment` | godot-guard |
 | prop cap (pedro/eight-prop-cap) | `interface-cap` (pedro/godot-interface-cap) | godot-guard |
-| `no-nested-ternary` advisory | `nested-ternary` (warning, never fails) | godot-guard |
+| `no-nested-ternary` | `nested-ternary` (warns by default; `error` fails) | godot-guard |
 | import-boundary rules | `boundary` (forbidden patterns per directory) | godot-guard |
 | vitest | the repo's own headless test scripts | repo |
 | Husky + lint-staged | `.githooks/` via `core.hooksPath` | godot-guard templates |
@@ -60,13 +60,13 @@ rules:                    # set a rule to off to disable it
   cyclomatic-complexity: error
   long-comment: error
   interface-cap: error
-  nested-ternary: warn    # Pedro's rule: advisory, never a merge blocker
+  nested-ternary: warn    # error fails the run; never baselined
   analyzer-config: error
   lookup-in-hot-path: error
   load-in-hot-path: error
   private-export: error
   self-assign: error
-  per-frame-allocation: warn  # advisory, like nested-ternary
+  per-frame-allocation: warn  # advisory: warn or off
 relaxed-warnings: []      # analyzer warnings project.godot may keep below error
 boundaries: []            # see "boundary"
 gate:

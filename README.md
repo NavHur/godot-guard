@@ -15,7 +15,7 @@ tsc, Husky, and CI, with a ratchet baseline so existing code can adopt them.
 | `max-lines` | none: fleet's `file-size` check caps every file at 20,000 bytes, in any language | fleet |
 | `no-long-comment` | `long-comment` | godot-guard |
 | prop cap | `interface-cap`: `@export`s, signals, `_init`/`setup`/`configure` parameters | godot-guard |
-| `no-nested-ternary` (advisory) | `nested-ternary` (warning, never fails) | godot-guard |
+| `no-nested-ternary` | `nested-ternary` (warns by default; set `error` to fail) | godot-guard |
 | pedro-best-practices `godot/lookup-in-hot-path`, `godot/load-in-hot-path` | `lookup-in-hot-path`, `load-in-hot-path` | godot-guard |
 | pedro-best-practices `godot/per-frame-allocation` (advisory) | `per-frame-allocation` (warning, never fails) | godot-guard |
 | `no-self-assign` | `self-assign`; `private-export` for an `@export` named `_private` | godot-guard |
@@ -177,7 +177,7 @@ rules:          # error, warn, or off
   cyclomatic-complexity: error
   long-comment: error
   interface-cap: error
-  nested-ternary: warn
+  nested-ternary: warn        # error fails the run
   analyzer-config: error
   lookup-in-hot-path: error
   load-in-hot-path: error
