@@ -194,7 +194,7 @@ pub fn function_items(path: &str, functions: &[Function]) -> Vec<Item> {
         .collect()
 }
 
-fn tree_rules(result: &mut FileResult, parsed: &Parsed) {
+fn tree_rules(config: &Config, result: &mut FileResult, parsed: &Parsed) {
     let tree = match parsed {
         Parsed::Tree(tree) => tree,
         Parsed::Error { line, message } => {
@@ -220,7 +220,7 @@ fn tree_rules(result: &mut FileResult, parsed: &Parsed) {
             line,
             message,
             Rule::NESTED_TERNARY,
-            Level::Warn,
+            config.level(Rule::NESTED_TERNARY),
         ));
     }
     pattern_rules(result, &patterns::scan(tree));
@@ -338,7 +338,7 @@ fn analyze_one(
         problems: Vec::new(),
         parsed: true,
     };
-    tree_rules(&mut result, parsed);
+    tree_rules(config, &mut result, parsed);
     result.items.push(comment_item(config, path, source));
     result
         .problems

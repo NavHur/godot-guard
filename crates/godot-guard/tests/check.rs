@@ -162,6 +162,26 @@ fn warn_level_prints_and_passes() {
     assert!(output.contains("0 errors, 2 warnings, 1 file"));
 }
 
+#[test]
+fn nested_ternary_warns_by_default() {
+    let repo = Repo::new(&[("n.gd", NESTED)], None);
+    let (status, output) = check(&repo.config(), None);
+    assert_eq!(status, 0);
+    assert!(output.contains("n.gd:5: warning: nested conditional expression"));
+}
+
+#[test]
+fn nested_ternary_at_error_fails_the_run() {
+    let repo = Repo::new(
+        &[("n.gd", NESTED)],
+        Some("rules:\n  nested-ternary: error\n"),
+    );
+    let (status, output) = check(&repo.config(), None);
+    assert_eq!(status, 1);
+    assert!(output.contains("n.gd:5: nested conditional expression"));
+    assert!(output.contains("1 error"));
+}
+
 fn weak_project(config_text: Option<&str>) -> Repo {
     Repo::new(
         &[

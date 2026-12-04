@@ -95,7 +95,7 @@ const FIXED: [Facts; 8] = [
         Key::File,
         Source::Text,
     ),
-    advisory("nested-ternary"),
+    reported("nested-ternary", Some(Level::Warn)),
     reported("analyzer-config", Some(Level::Error)),
     reported("boundary", None),
     reported("parse-error", None),

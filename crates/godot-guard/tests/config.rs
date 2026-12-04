@@ -154,8 +154,8 @@ fn bad_level_is_an_error() {
             .contains("rules.long-comment must be one of error, warn, off")
     );
     assert!(
-        error_of("rules:\n  nested-ternary: error\n")
-            .contains("rules.nested-ternary is advisory: use warn or off")
+        error_of("rules:\n  per-frame-allocation: error\n")
+            .contains("rules.per-frame-allocation is advisory: use warn or off")
     );
 }
 
