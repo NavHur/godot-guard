@@ -64,6 +64,8 @@ Allowed deviations:
   (0.6.0) and `gate.test-commands` (0.7.0; 0.4.0 rejects the key). The
   config `init` writes is `crates/godot-guard/templates/godot-guard.yml`, so it
   can list such keys.
+- From 0.7.2, only Rust accepts `nested-ternary: error`. The default
+  `warn` level and `off` remain equivalent to 0.4.0.
 - A stop (SIGINT or SIGTERM) sends SIGTERM to each child's session and
   waits for each signalled process group to empty, up to a 2-second grace
   period plus a margin of one second per nesting level left (5 seconds at the
