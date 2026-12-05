@@ -2,6 +2,10 @@
 # Whole-repo format, lint and typecheck, then the tests the pushed changes affect.
 # Enable once per clone: git config core.hooksPath .githooks
 set -eu
+# Git exports GIT_DIR to hooks in a linked worktree; drop such variables so test
+# fixtures that run git cannot write into this repository.
+local_env_vars=$(git rev-parse --local-env-vars)
+for name in $local_env_vars; do unset "$name"; done
 if [ "${HOST_CHECK_ACTIVE:-}" != 1 ] && command -v host-check >/dev/null 2>&1; then
   exec host-check sh .githooks/pre-push "$@"
 fi
