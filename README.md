@@ -250,7 +250,7 @@ checks staged Python with `ruff format --check` and `ruff check`, plus `cargo fm
 staged. Both read the index, not unstaged edits. pre-push runs the whole-repo format, lint and
 typecheck commands, then the affected Python or Rust tests (both if the comparison base is missing).
 It compares the pushed commit to the remote tip, or the `origin/main` merge base for a new ref.
-Check out the commit being pushed with no tracked changes before pushing. Both hooks queue through
+Check out the commit being pushed with no tracked or untracked changes before pushing. Both hooks queue through
 `host-check` when available.
 
 CI (`.github/workflows/ci.yml`) runs on ready pull requests and each push to main. Both required

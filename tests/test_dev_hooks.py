@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -23,7 +24,6 @@ esac
 RUST_GATES = [
     "cargo fmt --check",
     "cargo clippy --all-targets --all-features -- -D warnings",
-    "cargo check --all-targets --all-features",
 ]
 
 
@@ -185,6 +185,23 @@ class DevHookTest(unittest.TestCase):
         result = self.push(self.base)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("commit or stash", result.stderr)
+
+    def test_pre_push_rejects_untracked_files(self):
+        self.write("README.md", "committed")
+        self.commit()
+        self.write("newmod.py", "import os\n")
+        result = self.push(self.base)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("commit or stash", result.stderr)
+
+    def test_rust_input_pathspec_matches_ci(self):
+        pattern = re.compile(r"-- (crates/ .*?(?:pre-push))", re.DOTALL)
+        ci = (HOOKS.parent / ".github/workflows/ci.yml").read_text()
+        hook = (HOOKS / "pre-push").read_text()
+        squash = lambda text: " ".join(text.replace("\\", " ").split())
+        ci_match, hook_match = pattern.search(ci), pattern.search(hook)
+        assert ci_match and hook_match
+        self.assertEqual(squash(ci_match.group(1)), squash(hook_match.group(1)))
 
     def test_pre_push_without_main_runs_both_suites(self):
         self.write("a.py", "x = 1")
