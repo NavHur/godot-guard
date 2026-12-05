@@ -143,10 +143,12 @@ class DevHookTest(unittest.TestCase):
     def test_pre_push_clears_git_environment_for_tests(self):
         self.write("a.py", "x = 1")
         head = self.commit()
-        fixture = self.root.parent / "fixture"
+        linked_parent = self.root.parent / "linked"
+        linked_parent.symlink_to(self.root.parent, target_is_directory=True)
+        fixture = linked_parent / "fixture"
         self.git("init", "-q", str(fixture))
         self.env["GIT_DIR"] = str(self.root / ".git")
-        self.env["FIXTURE"] = str(fixture)
+        self.env["FIXTURE"] = str(fixture.resolve())
         self.shim("python3", '[ "$(git -C "$FIXTURE" rev-parse --absolute-git-dir)" = "$FIXTURE/.git" ]')
         self.assert_passed(self.push(self.base, head))
         self.assertEqual(self.calls()[-1], "python3 -m unittest")
