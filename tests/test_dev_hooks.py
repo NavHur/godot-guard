@@ -143,6 +143,7 @@ class DevHookTest(unittest.TestCase):
     def test_pre_push_clears_git_environment_for_tests(self):
         self.write("a.py", "x = 1")
         head = self.commit()
+        # Stands in for a symlinked temp dir such as macOS /var -> /private/var.
         linked_parent = self.root.parent / "linked"
         linked_parent.symlink_to(self.root.parent, target_is_directory=True)
         fixture = linked_parent / "fixture"
@@ -154,9 +155,8 @@ class DevHookTest(unittest.TestCase):
         self.assertEqual(self.calls()[-1], "python3 -m unittest")
 
     def test_pre_push_stops_when_git_environment_lookup_fails(self):
-        head = self.base
         self.shim("git", '[ "$*" != "rev-parse --local-env-vars" ]')
-        result = self.push(self.base, head)
+        result = self.push(self.base, self.base)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.calls(), ["git rev-parse --local-env-vars"])
 
