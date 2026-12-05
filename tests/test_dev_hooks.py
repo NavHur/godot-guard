@@ -149,6 +149,35 @@ class DevHookTest(unittest.TestCase):
         self.assertIn("check out the commit being pushed", result.stderr)
         self.assertEqual(self.calls(), [])
 
+    def test_pre_push_accepts_annotated_tag_at_head(self):
+        self.git("update-ref", "refs/remotes/origin/main", self.base)
+        self.write("a.py", "x = 1")
+        self.commit()
+        self.git("tag", "-am", "release", "v1")
+        oid = self.git("rev-parse", "v1")
+        result = self.hook("pre-push", f"refs/tags/v1 {oid} refs/tags/v1 {ZERO}\n")
+        self.assert_passed(result)
+        self.assertEqual(self.calls()[-1], "python3 -m unittest")
+        self.assertNotIn("cargo test --all-features", self.calls())
+
+    def test_pre_push_rejects_annotated_tag_at_other_commit(self):
+        self.git("tag", "-am", "release", "v1")
+        self.write("README.md", "new")
+        self.commit()
+        oid = self.git("rev-parse", "v1")
+        result = self.hook("pre-push", f"refs/tags/v1 {oid} refs/tags/v1 {ZERO}\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("check out the commit being pushed", result.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_pre_push_rejects_tag_without_commit(self):
+        self.git("tag", "-am", "blob", "data", "HEAD:README.md")
+        oid = self.git("rev-parse", "data")
+        result = self.hook("pre-push", f"refs/tags/data {oid} refs/tags/data {ZERO}\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("does not resolve to a commit", result.stderr)
+        self.assertEqual(self.calls(), [])
+
     def test_pre_push_rejects_dirty_tracked_checkout(self):
         self.write("README.md", "committed")
         self.commit()

@@ -278,5 +278,6 @@ It needs [pbp-complexity v0.2.0](https://github.com/NavHur/actions/releases/tag/
 and godot-guard v0.7.0 on PATH; `PBP_COMPLEXITY` and `PBP_GODOT_GUARD` can point
 to those executables. The five deliberately invalid parser fixtures are reported
 as `UNPARSED`; any other source a scorer cannot measure fails the check.
-CI's `python-checks` job runs the same command with the scorers `NavHur/actions/checks` installs. This checks the
-implementation and fixtures; it does not change the defaults offered to users.
+CI's `test (3.13)` job runs the same command with the scorers
+`NavHur/actions/checks` installs. This checks the implementation and fixtures;
+it does not change the defaults offered to users.
