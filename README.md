@@ -247,14 +247,17 @@ ruff and ty (the formatters with `--check`); clippy covers `cargo check` there.
 
 `make hooks` enables `.githooks/` for a clone (`git config core.hooksPath .githooks`). pre-commit
 checks staged Python with `ruff format --check` and `ruff check`, plus `cargo fmt --check` when Rust is
-staged. pre-push runs ruff, ty, and `cargo check` on the whole repo, then the Python tests when Python
-changed since `origin/main` and `cargo fmt --check` + `cargo test` when Rust did; it queues through
-`host-check` when that exists.
+staged. Both read the index, not unstaged edits. pre-push runs the whole-repo format, lint and
+typecheck commands, then the affected Python or Rust tests (both if the comparison base is missing).
+It compares the pushed commit to the remote tip, or the `origin/main` merge base for a new ref.
+Check out the commit being pushed with no tracked changes before pushing. Both hooks queue through
+`host-check` when available.
 
-CI (`.github/workflows/ci.yml`) runs on ready pull requests and each push to main. Pull requests run
-`test (3.9)` and `test (3.13)` (required by the main ruleset), and `python-checks`: file size and
-complexity (`NavHur/actions/checks`), ruff, ty, and `cargo fmt --check` + clippy when `crates/`, `Cargo.*`,
-or `rust-toolchain.toml` changed. Main also runs the full Rust job with `cargo test`.
+CI (`.github/workflows/ci.yml`) runs on ready pull requests and each push to main. Both required
+checks, `test (3.9)` and `test (3.13)`, run the Python suite. The 3.13 check also runs file size and
+complexity (`NavHur/actions/checks`), ruff, ty, and on PRs, `cargo fmt --check` and clippy when Rust
+changes. Main also runs the full Rust job with `cargo test`. Both pre-push and CI treat the shared
+analyzer and generated hook templates in `src/godot_guard/` as Rust inputs because the binary embeds them.
 
 The Rust workspace is in `crates/`; [docs/rust-port.md](docs/rust-port.md)
 maps its crates, the parity tests, and releasing. The Python package in `src/`

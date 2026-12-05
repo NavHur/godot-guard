@@ -1,14 +1,27 @@
 #!/bin/sh
-# Fast staged checks: ruff on staged Python files, and rustfmt when Rust is staged.
+# Fast checks on the index, not the working tree.
 # Enable once per clone: git config core.hooksPath .githooks
 set -eu
-py=$(git diff --cached --name-only --diff-filter=ACMR -- '*.py')
-rs=$(git diff --cached --name-only --diff-filter=ACMR -- '*.rs')
-[ -x .venv/bin/ruff ] && ruff=.venv/bin/ruff || ruff=ruff
-if [ -n "$py" ]; then
-  # shellcheck disable=SC2086 # one path per word; repo paths carry no spaces
-  "$ruff" format --check $py
-  # shellcheck disable=SC2086
-  "$ruff" check $py
+if [ "${HOST_CHECK_ACTIVE:-}" != 1 ] && command -v host-check >/dev/null 2>&1; then
+  exec host-check sh .githooks/pre-commit "$@"
 fi
-[ -z "$rs" ] || cargo fmt --check
+
+temp=$(mktemp -d)
+trap 'rm -rf "$temp"' EXIT
+git diff --cached --name-only -z --diff-filter=ACMRT -- '*.py' > "$temp/python"
+git diff --cached --name-only -z --diff-filter=ACMRT -- '*.rs' > "$temp/rust"
+if [ ! -s "$temp/python" ] && [ ! -s "$temp/rust" ]; then
+  exit 0
+fi
+
+# Export the full index so Ruff configs and Cargo workspace manifests are staged too.
+mkdir "$temp/tree"
+git checkout-index --all --prefix="$temp/tree/"
+ruff=ruff
+[ ! -x .venv/bin/ruff ] || ruff="$PWD/.venv/bin/ruff"
+cd "$temp/tree"
+if [ -s "$temp/python" ]; then
+  xargs -0 "$ruff" format --check -- < "$temp/python"
+  xargs -0 "$ruff" check -- < "$temp/python"
+fi
+[ ! -s "$temp/rust" ] || cargo fmt --check
