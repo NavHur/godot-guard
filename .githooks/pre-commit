@@ -1,0 +1,27 @@
+#!/bin/sh
+# Fast checks on the index, not the working tree.
+# Enable once per clone: git config core.hooksPath .githooks
+set -eu
+if [ "${HOST_CHECK_ACTIVE:-}" != 1 ] && command -v host-check >/dev/null 2>&1; then
+  exec host-check sh .githooks/pre-commit "$@"
+fi
+
+temp=$(mktemp -d)
+trap 'rm -rf "$temp"' EXIT
+git diff --cached --name-only -z --diff-filter=ACMRT -- '*.py' > "$temp/python"
+git diff --cached --name-only -z --diff-filter=ACMRT -- '*.rs' > "$temp/rust"
+if [ ! -s "$temp/python" ] && [ ! -s "$temp/rust" ]; then
+  exit 0
+fi
+
+# Export the full index so Ruff configs and Cargo workspace manifests are staged too.
+mkdir "$temp/tree"
+git checkout-index --all --prefix="$temp/tree/"
+ruff=ruff
+[ ! -x .venv/bin/ruff ] || ruff="$PWD/.venv/bin/ruff"
+cd "$temp/tree"
+if [ -s "$temp/python" ]; then
+  xargs -0 "$ruff" format --check -- < "$temp/python"
+  xargs -0 "$ruff" check -- < "$temp/python"
+fi
+[ ! -s "$temp/rust" ] || cargo fmt --check

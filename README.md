@@ -245,6 +245,20 @@ make test        # cargo test, python -m unittest
 The Python steps need ruff 0.17.3 and ty 0.0.94 on PATH and the `.venv` below. CI runs the same cargo flags,
 ruff and ty (the formatters with `--check`); clippy covers `cargo check` there.
 
+`make hooks` enables `.githooks/` for a clone (`git config core.hooksPath .githooks`). pre-commit
+checks staged Python with `ruff format --check` and `ruff check`, plus `cargo fmt --check` when Rust is
+staged. Both read the index, not unstaged edits. pre-push runs the whole-repo format, lint and
+typecheck commands, then the affected Python or Rust tests (both if the comparison base is missing).
+It compares the pushed commit to the remote tip, or the `origin/main` merge base for a new ref.
+Check out the commit being pushed with no tracked or untracked changes before pushing. Both hooks queue through
+`host-check` when available.
+
+CI (`.github/workflows/ci.yml`) runs on ready pull requests and each push to main. Both required
+checks, `test (3.9)` and `test (3.13)`, run the Python suite. The 3.13 check also runs file size and
+complexity (`NavHur/actions/checks`), ruff, ty, and on PRs, `cargo fmt --check` and clippy when Rust
+changes. Main also runs the full Rust job with `cargo test`. Both pre-push and CI treat the shared
+analyzer and generated hook templates in `src/godot_guard/` as Rust inputs because the binary embeds them.
+
 The Rust workspace is in `crates/`; [docs/rust-port.md](docs/rust-port.md)
 maps its crates, the parity tests, and releasing. The Python package in `src/`
 is godot-guard 0.4.0, kept as the parity oracle:
@@ -264,5 +278,6 @@ It needs [pbp-complexity v0.2.0](https://github.com/NavHur/actions/releases/tag/
 and godot-guard v0.7.0 on PATH; `PBP_COMPLEXITY` and `PBP_GODOT_GUARD` can point
 to those executables. The five deliberately invalid parser fixtures are reported
 as `UNPARSED`; any other source a scorer cannot measure fails the check.
-CI runs the same command after installing the pinned scorers. This checks the
-implementation and fixtures; it does not change the defaults offered to users.
+CI's `test (3.13)` job runs the same command with the scorers
+`NavHur/actions/checks` installs. This checks the implementation and fixtures;
+it does not change the defaults offered to users.

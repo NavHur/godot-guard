@@ -1,0 +1,73 @@
+#!/bin/sh
+# Whole-repo format, lint and typecheck, then the tests the pushed changes affect.
+# Enable once per clone: git config core.hooksPath .githooks
+set -eu
+if [ "${HOST_CHECK_ACTIVE:-}" != 1 ] && command -v host-check >/dev/null 2>&1; then
+  exec host-check sh .githooks/pre-push "$@"
+fi
+
+head=$(git rev-parse HEAD)
+python_tests=false
+rust_tests=false
+validate=false
+
+select_tests() {
+  # New refs use the main merge base; existing refs use the actual remote tip.
+  case "$1" in
+    *[!0]*)
+      base=$(git rev-parse --verify "$1^{commit}" 2>/dev/null) || base=
+      ;;
+    *)
+      base=$(git merge-base "$head" origin/main 2>/dev/null) || base=
+      ;;
+  esac
+  if [ -z "$base" ]; then
+    echo "Pre-push: comparison base unavailable; running both test suites." >&2
+    python_tests=true
+    rust_tests=true
+    return
+  fi
+  python_changed=$(git diff --name-only "$base" "$head" -- '*.py' pyproject.toml src/ .githooks/ .github/workflows/ci.yml)
+  # The Rust binary embeds the analyzer and both generated hooks.
+  rust_changed=$(git diff --name-only "$base" "$head" -- crates/ 'Cargo.*' rust-toolchain.toml \
+    src/godot_guard/data/analyze_scripts.gd src/godot_guard/templates/pre-commit src/godot_guard/templates/pre-push)
+  [ -z "$python_changed" ] || python_tests=true
+  [ -z "$rust_changed" ] || rust_tests=true
+}
+
+while read -r local_ref local_oid remote_ref remote_oid; do
+  [ "$local_ref" != "(delete)" ] || continue
+  if ! local_commit=$(git rev-parse --verify "$local_oid^{commit}" 2>/dev/null); then
+    echo "Pre-push: $local_ref does not resolve to a commit." >&2
+    exit 1
+  fi
+  if [ "$local_commit" != "$head" ]; then
+    echo "Pre-push: check out the commit being pushed ($local_ref) before pushing." >&2
+    exit 1
+  fi
+  validate=true
+  select_tests "$remote_oid"
+done
+[ "$validate" = true ] || exit 0
+
+dirty=$(git status --porcelain)
+if [ -n "$dirty" ]; then
+  echo "Pre-push: commit or stash changes (git stash -u for untracked files) before pushing." >&2
+  exit 1
+fi
+
+ruff=ruff
+ty=ty
+python=python3
+[ ! -x .venv/bin/ruff ] || ruff=.venv/bin/ruff
+[ ! -x .venv/bin/ty ] || ty=.venv/bin/ty
+[ ! -x .venv/bin/python ] || python=.venv/bin/python
+
+"$ruff" format --check .
+"$ruff" check .
+"$ty" check
+cargo fmt --check
+cargo clippy --all-targets --all-features -- -D warnings
+
+[ "$python_tests" = false ] || "$python" -m unittest
+[ "$rust_tests" = false ] || cargo test --all-features
