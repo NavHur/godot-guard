@@ -245,6 +245,17 @@ make test        # cargo test, python -m unittest
 The Python steps need ruff 0.17.3 and ty 0.0.94 on PATH and the `.venv` below. CI runs the same cargo flags,
 ruff and ty (the formatters with `--check`); clippy covers `cargo check` there.
 
+`make hooks` enables `.githooks/` for a clone (`git config core.hooksPath .githooks`). pre-commit
+checks staged Python with `ruff format --check` and `ruff check`, plus `cargo fmt --check` when Rust is
+staged. pre-push runs ruff, ty, and `cargo check` on the whole repo, then the Python tests when Python
+changed since `origin/main` and `cargo fmt --check` + `cargo test` when Rust did; it queues through
+`host-check` when that exists.
+
+CI (`.github/workflows/ci.yml`) runs on ready pull requests and each push to main. Pull requests run
+`test (3.9)` and `test (3.13)` (required by the main ruleset), and `python-checks`: file size and
+complexity (`NavHur/actions/checks`), ruff, ty, and `cargo fmt --check` + clippy when `crates/`, `Cargo.*`,
+or `rust-toolchain.toml` changed. Main also runs the full Rust job with `cargo test`.
+
 The Rust workspace is in `crates/`; [docs/rust-port.md](docs/rust-port.md)
 maps its crates, the parity tests, and releasing. The Python package in `src/`
 is godot-guard 0.4.0, kept as the parity oracle:
@@ -264,5 +275,5 @@ It needs [pbp-complexity v0.2.0](https://github.com/NavHur/actions/releases/tag/
 and godot-guard v0.7.0 on PATH; `PBP_COMPLEXITY` and `PBP_GODOT_GUARD` can point
 to those executables. The five deliberately invalid parser fixtures are reported
 as `UNPARSED`; any other source a scorer cannot measure fails the check.
-CI runs the same command after installing the pinned scorers. This checks the
+CI's `python-checks` job runs the same command with the scorers `NavHur/actions/checks` installs. This checks the
 implementation and fixtures; it does not change the defaults offered to users.

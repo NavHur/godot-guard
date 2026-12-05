@@ -1,0 +1,29 @@
+#!/bin/sh
+# Whole-repo lint and typecheck, then the tests the pushed changes affect.
+# Enable once per clone: git config core.hooksPath .githooks
+set -eu
+# host-check queues validation on Pedro's hosts; it refuses nested calls, so a hook inside its job runs directly.
+if [ "${HOST_CHECK_ACTIVE:-}" != 1 ] && command -v host-check >/dev/null 2>&1; then
+  exec host-check sh .githooks/pre-push "$@"
+fi
+base=$(git merge-base HEAD origin/main 2>/dev/null || echo HEAD)
+changed=$(git diff --name-only "$base")
+bin=.venv/bin
+[ -x "$bin/ruff" ] || bin=$(dirname "$(command -v ruff)")
+
+python=.venv/bin/python
+[ -x "$python" ] || python=python3
+
+"$bin/ruff" format --check .
+"$bin/ruff" check .
+"$bin/ty" check
+cargo check --all-targets --all-features
+
+# Affected tests only; CI runs the Python suite on every ready pull request and cargo test on main.
+if printf '%s\n' "$changed" | grep -qE '\.py$|^pyproject\.toml$|^src/'; then
+  "$python" -m unittest
+fi
+if printf '%s\n' "$changed" | grep -qE '^(crates/|Cargo\.|rust-toolchain\.toml$)'; then
+  cargo fmt --check
+  cargo test --all-features
+fi
