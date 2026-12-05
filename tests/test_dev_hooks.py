@@ -195,7 +195,7 @@ class DevHookTest(unittest.TestCase):
         self.assertIn("commit or stash", result.stderr)
 
     def test_rust_input_pathspec_matches_ci(self):
-        pattern = re.compile(r"-- (crates/ .*?(?:pre-push))", re.DOTALL)
+        pattern = re.compile(r"-- (crates/ [^)]*)\)")
         ci = (HOOKS.parent / ".github/workflows/ci.yml").read_text()
         hook = (HOOKS / "pre-push").read_text()
         squash = lambda text: " ".join(text.replace("\\", " ").split())
