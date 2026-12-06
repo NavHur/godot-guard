@@ -14,7 +14,7 @@ use rayon::prelude::*;
 
 use crate::catalogue::Rule;
 use crate::comments;
-use crate::config::{Boundary, Config, Level, matches};
+use crate::config::{Boundary, Config, matches};
 use crate::error::{Failure, Result};
 use crate::interface::{self, Surface};
 use crate::parse::Parsed;
@@ -22,29 +22,22 @@ use crate::scripts::Scripts;
 use crate::selection::walk_scripts;
 use pycompat::string;
 
+/// What a rule found. Its level comes from the rule's setting when `check` reports it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Problem {
     pub path: String,
     pub line: usize,
     pub message: String,
     pub rule: Rule,
-    pub level: Level,
 }
 
 impl Problem {
-    pub fn new(
-        path: impl Into<String>,
-        line: usize,
-        message: String,
-        rule: Rule,
-        level: Level,
-    ) -> Problem {
+    pub fn new(path: impl Into<String>, line: usize, message: String, rule: Rule) -> Problem {
         Problem {
             path: path.into(),
             line,
             message,
             rule,
-            level,
         }
     }
 }
@@ -194,7 +187,7 @@ pub fn function_items(path: &str, functions: &[Function]) -> Vec<Item> {
         .collect()
 }
 
-fn tree_rules(config: &Config, result: &mut FileResult, parsed: &Parsed) {
+fn tree_rules(result: &mut FileResult, parsed: &Parsed) {
     let tree = match parsed {
         Parsed::Tree(tree) => tree,
         Parsed::Error { line, message } => {
@@ -205,7 +198,6 @@ fn tree_rules(config: &Config, result: &mut FileResult, parsed: &Parsed) {
                 *line,
                 message,
                 Rule::PARSE_ERROR,
-                Level::Error,
             ));
             return;
         }
@@ -220,7 +212,6 @@ fn tree_rules(config: &Config, result: &mut FileResult, parsed: &Parsed) {
             line,
             message,
             Rule::NESTED_TERNARY,
-            config.level(Rule::NESTED_TERNARY),
         ));
     }
     pattern_rules(result, &patterns::scan(tree));
@@ -242,13 +233,9 @@ fn pattern_rules(result: &mut FileResult, hits: &patterns::Hits) {
     }
     for rule in Rule::advisory_patterns() {
         for (line, message) in &hits[rule.name()] {
-            result.problems.push(Problem::new(
-                &result.path,
-                *line,
-                message.clone(),
-                rule,
-                Level::Warn,
-            ));
+            result
+                .problems
+                .push(Problem::new(&result.path, *line, message.clone(), rule));
         }
     }
 }
@@ -294,8 +281,7 @@ fn boundary_hits(entry: &Boundary, path: &str, lines: &[&str]) -> Result<Vec<Pro
     for (index, code) in lines.iter().enumerate() {
         for pattern in &entry.forbid {
             let found = forbidden_message(entry, pattern, code)?;
-            let problem =
-                |message| Problem::new(path, index + 1, message, Rule::BOUNDARY, Level::Error);
+            let problem = |message| Problem::new(path, index + 1, message, Rule::BOUNDARY);
             problems.extend(found.map(problem));
         }
     }
@@ -338,7 +324,7 @@ fn analyze_one(
         problems: Vec::new(),
         parsed: true,
     };
-    tree_rules(config, &mut result, parsed);
+    tree_rules(&mut result, parsed);
     result.items.push(comment_item(config, path, source));
     result
         .problems

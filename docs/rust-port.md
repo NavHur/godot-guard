@@ -125,3 +125,7 @@ run inside it), to the tag's GitHub release.
   type, where 0.4.0 spreads them over string tables in several modules.
   Allowed deviation: `selection.rs` holds the script selection that 0.4.0
   spreads over `config.py`, `check.py`, and `snapshot.py`.
+  Allowed deviation: a `Problem` carries no level. `check` gives each one
+  its rule's level as it reports them and drops rules set to off, where
+  0.4.0 sets a level on each problem as it is made and filters off rules in
+  several places.

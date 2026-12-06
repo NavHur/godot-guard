@@ -162,6 +162,42 @@ fn warn_level_prints_and_passes() {
     assert!(output.contains("0 errors, 2 warnings, 1 file"));
 }
 
+/// A busy function over the cognitive limit, with a loose and a stale baseline entry, at `level`.
+fn baselined_at(level: &str) -> (i32, String) {
+    let source = format!("extends Node\n\n\n{}", branches("busy", 4));
+    let config = format!("limits:\n  cognitive: 2\nrules:\n  cognitive-complexity: {level}\n");
+    let repo = Repo::new(&[("a.gd", &source)], Some(&config));
+    let config = repo.config();
+    record(
+        &config,
+        "cognitive-complexity",
+        &[("a.gd::busy", 3), ("a.gd::gone", 9)],
+    );
+    check(&config, None)
+}
+
+#[test]
+fn a_baselined_rule_off_reports_neither_items_nor_entries() {
+    let (status, output) = baselined_at("off");
+    assert_eq!(status, 0);
+    assert!(!output.contains("cognitive-complexity"), "{output}");
+}
+
+#[test]
+fn a_baselined_rule_at_warn_warns_for_items_and_entries() {
+    let (status, output) = baselined_at("warn");
+    assert_eq!(status, 0);
+    assert!(
+        output.contains("a.gd:4: warning: busy has cognitive complexity 4 (baseline 3, max 2)"),
+        "{output}"
+    );
+    assert!(
+        output.contains("warning: baseline entry 'a.gd::gone' no longer exists"),
+        "{output}"
+    );
+    assert!(output.contains("0 errors, 2 warnings, 1 file"), "{output}");
+}
+
 #[test]
 fn nested_ternary_warns_by_default() {
     let repo = Repo::new(&[("n.gd", NESTED)], None);
