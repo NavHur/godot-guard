@@ -192,17 +192,26 @@ impl Rule {
             .is_some_and(|measure| measure.source == Source::Tree)
     }
 
+    fn key(self) -> Option<Key> {
+        Some(self.facts().measure?.key)
+    }
+
+    /// The key of a baselined rule's item: `path::function` for a rule keyed by function, the path
+    /// for one keyed by file. `item_path` takes it back to the path.
+    ///
+    /// Panics when the rule is not baselined, or `function` is not how it keys its items.
+    pub fn item_key(self, path: &str, function: Option<&str>) -> String {
+        match (self.key(), function) {
+            (Some(Key::Function), Some(name)) => format!("{path}::{name}"),
+            (Some(Key::File), None) => path.to_owned(),
+            _ => panic!("{self} does not key an item by {function:?}"),
+        }
+    }
+
     /// The path an item's key belongs to. Function names never hold `::`, so it ends at the last one.
     pub fn item_path(self, key: &str) -> &str {
-        let per_function = matches!(
-            self.facts().measure,
-            Some(Measure {
-                key: Key::Function,
-                ..
-            })
-        );
         match key.rsplit_once("::") {
-            Some((path, _)) if per_function => path,
+            Some((path, _)) if matches!(self.key(), Some(Key::Function)) => path,
             _ => key,
         }
     }
@@ -323,9 +332,35 @@ mod tests {
 
     #[test]
     fn function_rules_key_by_function_and_others_by_file() {
-        let key = "a::b.gd::Inner.work";
-        assert_eq!(Rule::COGNITIVE_COMPLEXITY.item_path(key), "a::b.gd");
-        assert_eq!(Rule::LONG_COMMENT.item_path(key), key);
+        let path = "a::b.gd";
+        let key = Rule::COGNITIVE_COMPLEXITY.item_key(path, Some("Inner.work"));
+        assert_eq!(key, "a::b.gd::Inner.work");
+        assert_eq!(Rule::LONG_COMMENT.item_key(path, None), path);
+    }
+
+    #[test]
+    fn every_baselined_key_leads_back_to_its_path() {
+        let path = "a::b.gd";
+        for rule in Rule::baselined() {
+            let function = matches!(rule.key(), Some(Key::Function)).then_some("Inner.work#2");
+            assert_eq!(
+                rule.item_path(&rule.item_key(path, function)),
+                path,
+                "{rule}"
+            );
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "long-comment does not key an item by Some")]
+    fn a_file_rule_refuses_a_function_key() {
+        Rule::LONG_COMMENT.item_key("a.gd", Some("f"));
+    }
+
+    #[test]
+    #[should_panic(expected = "boundary does not key an item")]
+    fn an_unbaselined_rule_has_no_item_key() {
+        Rule::BOUNDARY.item_key("a.gd", None);
     }
 
     #[test]
