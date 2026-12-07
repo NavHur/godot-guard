@@ -164,8 +164,7 @@ fn findings(
 /// The project's analyzer settings; none without a project.godot or with the rule off.
 pub fn problems(config: &Config) -> Result<Vec<Problem>> {
     let path = config.root.join(PROJECT);
-    let level = config.level(Rule::ANALYZER_CONFIG);
-    if level == Level::Off || !path.is_file() {
+    if config.level(Rule::ANALYZER_CONFIG) == Level::Off || !path.is_file() {
         return Ok(Vec::new());
     }
     let text = builtins::read_text_replace(&path).map_err(|e| Failure::crash(path.display(), e))?;
@@ -175,6 +174,6 @@ pub fn problems(config: &Config) -> Result<Vec<Problem>> {
     found.extend(directory_rules_off(&lines, config));
     Ok(found
         .into_iter()
-        .map(|(line, message)| Problem::new(PROJECT, line, message, Rule::ANALYZER_CONFIG, level))
+        .map(|(line, message)| Problem::new(PROJECT, line, message, Rule::ANALYZER_CONFIG))
         .collect())
 }

@@ -170,15 +170,11 @@ impl<'a> Judge<'a> {
     }
 
     pub fn item(&self, item: &Item) -> Vec<Problem> {
-        let level = self.config.level(item.rule);
         let allowed = limit(self.config, item.rule);
         let value = i64::try_from(item.value).expect("a count fits in i64");
         let recorded = self.data.rule(item.rule).get(&item.key).copied();
-        let problem = |message: String| {
-            vec![Problem::new(
-                &item.path, item.line, message, item.rule, level,
-            )]
-        };
+        let problem =
+            |message: String| vec![Problem::new(&item.path, item.line, message, item.rule)];
         match recorded {
             _ if value <= allowed => match recorded {
                 None => Vec::new(),
@@ -192,11 +188,11 @@ impl<'a> Judge<'a> {
                 item.label
             )),
             Some(recorded) if value == recorded => Vec::new(),
-            _ => self.over(item, allowed, recorded, level),
+            _ => self.over(item, allowed, recorded),
         }
     }
 
-    fn over(&self, item: &Item, allowed: i64, recorded: Option<i64>, level: Level) -> Vec<Problem> {
+    fn over(&self, item: &Item, allowed: i64, recorded: Option<i64>) -> Vec<Problem> {
         let suffix = match recorded {
             None => format!(" (max {allowed})"),
             Some(recorded) => format!(" (baseline {recorded}, max {allowed})"),
@@ -207,7 +203,6 @@ impl<'a> Judge<'a> {
                 item.line,
                 format!("{}{suffix}", item.label),
                 item.rule,
-                level,
             )];
         }
         let note = match recorded {
@@ -219,9 +214,7 @@ impl<'a> Judge<'a> {
         };
         item.locations
             .iter()
-            .map(|(line, text)| {
-                Problem::new(&item.path, *line, format!("{text}{note}"), item.rule, level)
-            })
+            .map(|(line, text)| Problem::new(&item.path, *line, format!("{text}{note}"), item.rule))
             .collect()
     }
 
@@ -234,7 +227,6 @@ impl<'a> Judge<'a> {
         let (present, unparsed) = measured(results);
         self.data
             .entries()
-            .filter(|(rule, _, _)| self.config.level(*rule) != Level::Off)
             .filter(|(rule, key, _)| {
                 !present.contains_key(&(*rule, *key)) && in_scope(*rule, key, subset, &unparsed)
             })
@@ -247,13 +239,7 @@ impl<'a> Judge<'a> {
             "baseline entry {} no longer exists: remove it with `godot-guard baseline`",
             builtins::repr(key)
         );
-        Problem::new(
-            BASELINE_NAME,
-            entry_line(&self.text, key),
-            message,
-            rule,
-            self.config.level(rule),
-        )
+        Problem::new(BASELINE_NAME, entry_line(&self.text, key), message, rule)
     }
 }
 

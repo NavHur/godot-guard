@@ -14,7 +14,7 @@ use rayon::prelude::*;
 
 use crate::catalogue::Rule;
 use crate::comments;
-use crate::config::{Boundary, Config, Level, matches};
+use crate::config::{Boundary, Config, matches};
 use crate::error::{Failure, Result};
 use crate::interface::{self, Surface};
 use crate::parse::Parsed;
@@ -22,29 +22,22 @@ use crate::scripts::Scripts;
 use crate::selection::walk_scripts;
 use pycompat::string;
 
+/// What a rule found. Its level comes from the rule's setting when `check` reports it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Problem {
     pub path: String,
     pub line: usize,
     pub message: String,
     pub rule: Rule,
-    pub level: Level,
 }
 
 impl Problem {
-    pub fn new(
-        path: impl Into<String>,
-        line: usize,
-        message: String,
-        rule: Rule,
-        level: Level,
-    ) -> Problem {
+    pub fn new(path: impl Into<String>, line: usize, message: String, rule: Rule) -> Problem {
         Problem {
             path: path.into(),
             line,
             message,
             rule,
-            level,
         }
     }
 }
@@ -69,6 +62,47 @@ pub struct Item {
     pub value: usize,
     pub label: String,
     pub locations: Vec<(usize, String)>,
+}
+
+impl Item {
+    /// A per-function rule's item for the function `name`, at its line.
+    fn of_function(
+        rule: Rule,
+        path: &str,
+        name: &str,
+        line: usize,
+        value: usize,
+        label: String,
+    ) -> Item {
+        Item {
+            rule,
+            key: rule.item_key(path, Some(name)),
+            path: path.to_owned(),
+            line,
+            value,
+            label,
+            locations: Vec::new(),
+        }
+    }
+
+    /// A per-file rule's item, at its first location or else line 1.
+    fn of_file(
+        rule: Rule,
+        path: &str,
+        value: usize,
+        label: String,
+        locations: Vec<(usize, String)>,
+    ) -> Item {
+        Item {
+            rule,
+            key: rule.item_key(path, None),
+            path: path.to_owned(),
+            line: locations.first().map_or(1, |(line, _)| *line),
+            value,
+            label,
+            locations,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -151,15 +185,15 @@ fn function_metrics(path: &str, name: &str, function: &Function) -> Vec<Item> {
         .into_iter()
         .filter_map(|(metric, rule, value)| {
             let value = value?;
-            Some(Item {
+            let label = format!("{name} has {metric} complexity {value}");
+            Some(Item::of_function(
                 rule,
-                key: format!("{path}::{name}"),
-                path: path.to_owned(),
-                line: function.line,
+                path,
+                name,
+                function.line,
                 value,
-                label: format!("{name} has {metric} complexity {value}"),
-                locations: Vec::new(),
-            })
+                label,
+            ))
         })
         .collect()
 }
@@ -194,7 +228,7 @@ pub fn function_items(path: &str, functions: &[Function]) -> Vec<Item> {
         .collect()
 }
 
-fn tree_rules(config: &Config, result: &mut FileResult, parsed: &Parsed) {
+fn tree_rules(result: &mut FileResult, parsed: &Parsed) {
     let tree = match parsed {
         Parsed::Tree(tree) => tree,
         Parsed::Error { line, message } => {
@@ -205,7 +239,6 @@ fn tree_rules(config: &Config, result: &mut FileResult, parsed: &Parsed) {
                 *line,
                 message,
                 Rule::PARSE_ERROR,
-                Level::Error,
             ));
             return;
         }
@@ -220,7 +253,6 @@ fn tree_rules(config: &Config, result: &mut FileResult, parsed: &Parsed) {
             line,
             message,
             Rule::NESTED_TERNARY,
-            config.level(Rule::NESTED_TERNARY),
         ));
     }
     pattern_rules(result, &patterns::scan(tree));
@@ -230,25 +262,15 @@ fn tree_rules(config: &Config, result: &mut FileResult, parsed: &Parsed) {
 fn pattern_rules(result: &mut FileResult, hits: &patterns::Hits) {
     for (rule, noun) in Rule::counted() {
         let found = &hits[rule.name()];
-        result.items.push(Item {
-            rule,
-            key: result.path.clone(),
-            path: result.path.clone(),
-            line: found.first().map_or(1, |(line, _)| *line),
-            value: found.len(),
-            label: format!("{} {noun}", found.len()),
-            locations: found.to_vec(),
-        });
+        let label = format!("{} {noun}", found.len());
+        let item = Item::of_file(rule, &result.path, found.len(), label, found.to_vec());
+        result.items.push(item);
     }
     for rule in Rule::advisory_patterns() {
         for (line, message) in &hits[rule.name()] {
-            result.problems.push(Problem::new(
-                &result.path,
-                *line,
-                message.clone(),
-                rule,
-                Level::Warn,
-            ));
+            result
+                .problems
+                .push(Problem::new(&result.path, *line, message.clone(), rule));
         }
     }
 }
@@ -256,23 +278,17 @@ fn pattern_rules(result: &mut FileResult, hits: &patterns::Hits) {
 fn comment_item(config: &Config, path: &str, source: &str) -> Item {
     let cap = config.limits.comment_lines;
     let found = comments::long_comments(source, cap);
-    Item {
-        rule: Rule::LONG_COMMENT,
-        key: path.to_owned(),
-        path: path.to_owned(),
-        line: found.first().map_or(1, |c| c.line),
-        value: found.len(),
-        label: format!("{} long comments", found.len()),
-        locations: found
-            .iter()
-            .map(|c| {
-                (
-                    c.line,
-                    format!("comment has {} prose lines (max {cap})", c.prose()),
-                )
-            })
-            .collect(),
-    }
+    let locations = found
+        .iter()
+        .map(|c| {
+            (
+                c.line,
+                format!("comment has {} prose lines (max {cap})", c.prose()),
+            )
+        })
+        .collect();
+    let label = format!("{} long comments", found.len());
+    Item::of_file(Rule::LONG_COMMENT, path, found.len(), label, locations)
 }
 
 fn boundary_problems(config: &Config, path: &str, source: &str) -> Result<Vec<Problem>> {
@@ -294,8 +310,7 @@ fn boundary_hits(entry: &Boundary, path: &str, lines: &[&str]) -> Result<Vec<Pro
     for (index, code) in lines.iter().enumerate() {
         for pattern in &entry.forbid {
             let found = forbidden_message(entry, pattern, code)?;
-            let problem =
-                |message| Problem::new(path, index + 1, message, Rule::BOUNDARY, Level::Error);
+            let problem = |message| Problem::new(path, index + 1, message, Rule::BOUNDARY);
             problems.extend(found.map(problem));
         }
     }
@@ -338,7 +353,7 @@ fn analyze_one(
         problems: Vec::new(),
         parsed: true,
     };
-    tree_rules(config, &mut result, parsed);
+    tree_rules(&mut result, parsed);
     result.items.push(comment_item(config, path, source));
     result
         .problems
@@ -375,15 +390,9 @@ pub fn analyze(
                 } else {
                     String::new()
                 };
-                result.items.push(Item {
-                    rule: Rule::INTERFACE_CAP,
-                    key: result.path.clone(),
-                    path: result.path.clone(),
-                    line: 1,
-                    value: total,
-                    label: format!("{total} inputs{detail}"),
-                    locations: Vec::new(),
-                });
+                let label = format!("{total} inputs{detail}");
+                let item = Item::of_file(Rule::INTERFACE_CAP, &result.path, total, label, vec![]);
+                result.items.push(item);
             }
             result
         })

@@ -33,23 +33,30 @@ fn problems_of(
     let judge = Judge::new(config)?;
     let mut problems = Vec::new();
     for result in results {
-        problems.extend(
-            result
-                .problems
-                .iter()
-                .filter(|p| config.level(p.rule) != Level::Off)
-                .cloned(),
-        );
-        for item in result
-            .items
-            .iter()
-            .filter(|item| config.level(item.rule) != Level::Off)
-        {
+        problems.extend(result.problems.iter().cloned());
+        for item in &result.items {
             problems.extend(judge.item(item));
         }
     }
     problems.extend(judge.missing(results, subset));
     Ok(problems)
+}
+
+/// A problem at the level its rule's setting gives it.
+struct Reported {
+    problem: Problem,
+    level: Level,
+}
+
+/// The only place a problem gets its level: a rule set to off reports nothing.
+fn at_levels(config: &Config, problems: Vec<Problem>) -> Vec<Reported> {
+    problems
+        .into_iter()
+        .filter_map(|problem| {
+            let level = config.level(problem.rule);
+            (level != Level::Off).then_some(Reported { problem, level })
+        })
+        .collect()
 }
 
 /// What `check` asks for besides its scope: which Resource map, and which output.
@@ -72,11 +79,15 @@ pub fn check(
     let subset: Option<HashSet<String>> =
         (!scope.is_full()).then(|| paths.iter().cloned().collect());
     let results = measure(config, paths, request.surfaces, scripts)?;
-    let mut problems = problems_of(config, &results, subset.as_ref())?;
+    let mut found = problems_of(config, &results, subset.as_ref())?;
     if scope.is_full() {
-        problems.extend(analyzer_config::problems(config)?);
+        found.extend(analyzer_config::problems(config)?);
     }
-    problems.sort_by(|a, b| (&a.path, a.line, a.rule).cmp(&(&b.path, b.line, b.rule)));
+    let mut problems = at_levels(config, found);
+    problems.sort_by(|a, b| {
+        let (a, b) = (&a.problem, &b.problem);
+        (&a.path, a.line, a.rule).cmp(&(&b.path, b.line, b.rule))
+    });
     let text = if request.as_json {
         json::dumps(&report(config, paths, &problems)) + "\n"
     } else {
@@ -88,10 +99,10 @@ pub fn check(
     ))
 }
 
-fn print_text(paths: &[String], problems: &[Problem]) -> String {
+fn print_text(paths: &[String], problems: &[Reported]) -> String {
     let mut out = String::new();
-    for problem in problems {
-        let prefix = if problem.level == Level::Warn {
+    for Reported { problem, level } in problems {
+        let prefix = if *level == Level::Warn {
             "warning: "
         } else {
             ""
@@ -113,7 +124,7 @@ fn print_text(paths: &[String], problems: &[Problem]) -> String {
 }
 
 /// `check --json`: the effective settings, the checked files, and every problem `check` prints.
-fn report(config: &Config, paths: &[String], problems: &[Problem]) -> Json {
+fn report(config: &Config, paths: &[String], problems: &[Reported]) -> Json {
     let text = |value: &str| Json::Str(value.to_owned());
     let limits = config
         .limits
@@ -126,7 +137,7 @@ fn report(config: &Config, paths: &[String], problems: &[Problem]) -> Json {
         .iter()
         .map(|(rule, level)| (rule.to_string(), text(level.as_str())))
         .collect();
-    let problem = |p: &Problem| {
+    let problem = |Reported { problem: p, level }: &Reported| {
         Json::Object(vec![
             ("path".into(), text(&p.path)),
             (
@@ -134,7 +145,7 @@ fn report(config: &Config, paths: &[String], problems: &[Problem]) -> Json {
                 Json::Int(i64::try_from(p.line).expect("a line fits in i64")),
             ),
             ("rule".into(), text(p.rule.name())),
-            ("level".into(), text(p.level.as_str())),
+            ("level".into(), text(level.as_str())),
             ("message".into(), text(&p.message)),
         ])
     };
