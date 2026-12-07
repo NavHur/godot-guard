@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{Repo, branches, check, check_json, record};
+use common::{Repo, branches, check, check_json, entries, record, recorded};
 use serde_json::{Value, json};
 
 const JSON_CONFIG: &str = "exclude: [vendor]\nlimits:\n  cognitive: 2\n  comment-lines: 3\nrules:\n  cyclomatic-complexity: warn\n  nested-ternary: off\n";
@@ -162,7 +162,7 @@ fn warn_level_prints_and_passes() {
     assert!(output.contains("0 errors, 2 warnings, 1 file"));
 }
 
-/// A busy function over the cognitive limit, with a loose and a stale baseline entry, at `level`.
+/// A busy function over the cognitive limit, with a worsened and a stale baseline entry, at `level`.
 fn baselined_at(level: &str) -> (i32, String) {
     let source = format!("extends Node\n\n\n{}", branches("busy", 4));
     let config = format!("limits:\n  cognitive: 2\nrules:\n  cognitive-complexity: {level}\n");
@@ -216,6 +216,84 @@ fn nested_ternary_at_error_fails_the_run() {
     assert_eq!(status, 1);
     assert!(output.contains("n.gd:5: nested conditional expression"));
     assert!(output.contains("1 error"));
+}
+
+const HOT_PATH: &str = concat!(
+    "extends Node\n",
+    "@export var _hidden := 1\n",
+    "\nfunc _process(_delta: float) -> void:\n",
+    "\tvar a := $Child\n",
+    "\tvar b := get_node(\"Other\")\n",
+    "\tvar c := load(\"res://thing.tres\")\n",
+    "\tvar d := [1, 2]\n",
+    "\tvar e := {}\n",
+    "\t_hidden = _hidden\n",
+);
+
+#[test]
+fn counted_patterns_error_at_each_hit_and_allocations_warn() {
+    let repo = Repo::new(&[("hot.gd", HOT_PATH)], None);
+    let (status, report) = check_json(&repo.config(), None);
+    assert_eq!(status, 1);
+    let problems = report["problems"].as_array().unwrap();
+    let found: Value = problems
+        .iter()
+        .map(|p| json!([p["path"], p["line"], p["rule"], p["level"]]))
+        .collect();
+    assert_eq!(
+        found,
+        json!([
+            ["hot.gd", 2, "private-export", "error"],
+            ["hot.gd", 5, "lookup-in-hot-path", "error"],
+            ["hot.gd", 6, "lookup-in-hot-path", "error"],
+            ["hot.gd", 7, "load-in-hot-path", "error"],
+            ["hot.gd", 8, "per-frame-allocation", "warn"],
+            ["hot.gd", 9, "per-frame-allocation", "warn"],
+            ["hot.gd", 10, "self-assign", "error"]
+        ])
+    );
+
+    repo.write(".godot-guard.yml", "rules:\n  per-frame-allocation: off\n");
+    let (status, report) = check_json(&repo.config(), None);
+    assert_eq!(status, 1);
+    let errors: Vec<&Value> = problems.iter().filter(|p| p["level"] == "error").collect();
+    assert_eq!(
+        report["problems"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .collect::<Vec<_>>(),
+        errors
+    );
+}
+
+#[test]
+fn counted_patterns_are_baselined_per_file() {
+    let repo = Repo::new(&[("hot.gd", HOT_PATH)], None);
+    let run = repo.run(&["baseline", "--init"]);
+    assert_eq!(run.status, 0, "{run:?}");
+    let config = repo.config();
+    for (rule, count) in [
+        ("lookup-in-hot-path", 2),
+        ("load-in-hot-path", 1),
+        ("private-export", 1),
+        ("self-assign", 1),
+    ] {
+        assert_eq!(recorded(&config, rule), entries(&[("hot.gd", count)]));
+    }
+    let baseline = std::fs::read_to_string(config.baseline_path()).unwrap();
+    assert!(!baseline.contains("per-frame-allocation"));
+    let (status, output) = check(&config, None);
+    assert_eq!(status, 0, "{output}");
+    assert_eq!(output.matches("(per-frame-allocation)").count(), 2);
+
+    repo.write("hot.gd", &format!("{HOT_PATH}\tvar f := $Another\n"));
+    let (status, output) = check(&config, None);
+    assert_eq!(status, 1);
+    assert!(
+        output.contains("the file has 3 hot-path lookups, its baseline allows 2"),
+        "{output}"
+    );
 }
 
 fn weak_project(config_text: Option<&str>) -> Repo {
