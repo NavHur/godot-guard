@@ -44,14 +44,6 @@ jobs:
         run: |
           tag="v$VERSION"
           tag_ref="refs/tags/$tag"
-          if git ls-remote --exit-code --tags origin "$tag_ref" >/dev/null; then
-            echo "$tag already exists; nothing to release."
-            exit 0
-          else
-            lookup_status=$?
-            # Git exits 2 when no ref matches; other failures must stop the job.
-            if [ "$lookup_status" -ne 2 ]; then exit "$lookup_status"; fi
-          fi
           if push_result=$(LC_ALL=C git push --porcelain origin "$SHA:$tag_ref"); then
             printf '%s\n' "$push_result"
             # Porcelain marks a newly created ref with *, and an up-to-date ref with =.

@@ -107,23 +107,18 @@ class ReleaseTagTest(unittest.TestCase):
         self.assertEqual(self.remote_tag(), f"{self.later_sha}\t{TAG_REF}")
         self.assertEqual(self.output.read_text(), "")
 
-    def test_concurrent_manual_push_does_not_request_another_release(self):
-        for sha in (self.tested_sha, self.later_sha):
-            with self.subTest(sha=sha):
-                result = self.tag(
-                    f'if [ "$1" = push ]; then "$REAL_GIT" push origin "{sha}:{TAG_REF}" >&2 || exit $?; fi'
-                )
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(self.remote_tag(), f"{sha}\t{TAG_REF}")
-                self.assertEqual(self.output.read_text(), "")
-                self.git("push", "origin", f":{TAG_REF}")
-
-    def test_lookup_failure_never_creates_tag(self):
-        result = self.tag('if [ "$1" = ls-remote ]; then echo "lookup failed" >&2; exit 128; fi')
-        self.assertEqual(result.returncode, 128)
-        self.assertIn("lookup failed", result.stderr)
-        self.assertEqual(self.remote_tag(), "")
+    def assert_concurrent_manual_push_is_not_released(self, sha: str):
+        self.addCleanup(self.git, "push", "origin", f":{TAG_REF}")
+        result = self.tag(f'if [ "$1" = push ]; then "$REAL_GIT" push origin "{sha}:{TAG_REF}" >&2 || exit $?; fi')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.remote_tag(), f"{sha}\t{TAG_REF}")
         self.assertEqual(self.output.read_text(), "")
+
+    def test_concurrent_manual_push_of_tested_commit_does_not_request_another_release(self):
+        self.assert_concurrent_manual_push_is_not_released(self.tested_sha)
+
+    def test_concurrent_manual_push_of_later_commit_does_not_request_another_release(self):
+        self.assert_concurrent_manual_push_is_not_released(self.later_sha)
 
     def test_push_failure_without_tag_fails_release(self):
         result = self.tag('if [ "$1" = push ]; then echo "push failed" >&2; exit 1; fi')
