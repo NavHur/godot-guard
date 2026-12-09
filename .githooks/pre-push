@@ -31,7 +31,8 @@ select_tests() {
     rust_tests=true
     return
   fi
-  python_changed=$(git diff --name-only "$base" "$head" -- '*.py' pyproject.toml src/ .githooks/ .github/workflows/ci.yml)
+  python_changed=$(git diff --name-only "$base" "$head" -- '*.py' pyproject.toml src/ .githooks/ \
+    .github/workflows/ci.yml .github/workflows/auto-release.yml .github/workflows/release.yml)
   # The Rust binary embeds the analyzer and both generated hooks.
   rust_changed=$(git diff --name-only "$base" "$head" -- crates/ 'Cargo.*' rust-toolchain.toml \
     src/godot_guard/data/analyze_scripts.gd src/godot_guard/templates/pre-commit src/godot_guard/templates/pre-push)

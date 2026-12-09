@@ -1,0 +1,72 @@
+name: Auto release
+
+# After CI passes on a push to main, tag the tested commit with the Cargo.toml version and release it, unless that
+# version's tag already exists. A tag pushed with GITHUB_TOKEN starts no workflows, so this run calls Release itself.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Runs queue instead of cancelling: a cancelled run could leave a pushed tag with no release.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  tag:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - name: Read the workspace version
+        id: version
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Tag the tested commit if its version is new
+        id: tag
+        shell: bash
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          tag="v$VERSION"
+          tag_ref="refs/tags/$tag"
+          if push_result=$(LC_ALL=C git push --porcelain origin "$SHA:$tag_ref"); then
+            printf '%s\n' "$push_result"
+            # Porcelain marks a newly created ref with *, and an up-to-date ref with =.
+            if grep -q $'^\*\t' <<< "$push_result"; then
+              echo "tag=$tag" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            push_status=$?
+            printf '%s\n' "$push_result" >&2
+            if grep -q $'^!\t[^\t]*\t\[rejected\] (already exists)$' <<< "$push_result"; then
+              echo "$tag already exists; nothing to release."
+              exit 0
+            fi
+            echo "Push failed; check whether $tag exists without a release and follow the manual release recovery procedure." >&2
+            exit "$push_status"
+          fi
+
+  release:
+    needs: tag
+    if: needs.tag.outputs.tag != ''
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.tag.outputs.tag }}
+      sha: ${{ github.event.workflow_run.head_sha }}
