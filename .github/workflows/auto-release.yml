@@ -52,7 +52,7 @@ jobs:
             # Git exits 2 when no ref matches; other failures must stop the job.
             if [ "$lookup_status" -ne 2 ]; then exit "$lookup_status"; fi
           fi
-          if push_result=$(git push --porcelain origin "$SHA:$tag_ref"); then
+          if push_result=$(LC_ALL=C git push --porcelain origin "$SHA:$tag_ref"); then
             printf '%s\n' "$push_result"
             # Porcelain marks a newly created ref with *, and an up-to-date ref with =.
             if grep -q $'^\*\t' <<< "$push_result"; then
@@ -61,10 +61,11 @@ jobs:
           else
             push_status=$?
             printf '%s\n' "$push_result" >&2
-            if git ls-remote --exit-code --tags origin "$tag_ref" >/dev/null; then
+            if grep -q $'^!\t[^\t]*\t\[rejected\] (already exists)$' <<< "$push_result"; then
               echo "$tag already exists; nothing to release."
               exit 0
             fi
+            echo "Push failed; check whether $tag exists without a release and follow the manual release recovery procedure." >&2
             exit "$push_status"
           fi
 

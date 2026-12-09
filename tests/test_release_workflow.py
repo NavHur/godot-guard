@@ -131,3 +131,10 @@ class ReleaseTagTest(unittest.TestCase):
         self.assertIn("push failed", result.stderr)
         self.assertEqual(self.remote_tag(), "")
         self.assertEqual(self.output.read_text(), "")
+
+    def test_push_with_lost_acknowledgement_fails_release(self):
+        result = self.tag('if [ "$1" = push ]; then "$REAL_GIT" "$@" >/dev/null 2>&1 || exit $?; exit 128; fi')
+        self.assertEqual(result.returncode, 128)
+        self.assertIn("recovery", result.stderr)
+        self.assertEqual(self.remote_tag(), f"{self.tested_sha}\t{TAG_REF}")
+        self.assertEqual(self.output.read_text(), "")
