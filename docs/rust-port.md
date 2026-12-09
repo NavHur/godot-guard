@@ -101,9 +101,19 @@ cases a parity run found.
 
 ## Releasing
 
-Push a tag `v<version>`, where the version is `Cargo.toml`'s workspace version
-(the scaffolded `quality.yml` downloads that tag's binary). The `Release`
-workflow builds `godot-guard` for `x86_64-unknown-linux-gnu`,
+Bump the workspace version in `Cargo.toml` and merge to `main`. After CI passes
+on that commit, `Auto release` pushes `v<version>` if the tag does not already
+exist and calls `Release`. The scaffolded `quality.yml` downloads that tag's
+binary.
+
+A manual push of a `v<version>` tag still starts `Release` without waiting for
+CI. If an automatic release fails after creating the tag, rerun the failed
+release jobs in the original Auto release run. A new Auto release run skips
+existing tags. If no Release job started, confirm that no release is in
+progress, then delete the remote tag and manually push it again at the same
+tested commit.
+
+The `Release` workflow builds `godot-guard` for `x86_64-unknown-linux-gnu`,
 `aarch64-unknown-linux-gnu`, and `aarch64-apple-darwin`, and attaches
 `godot-guard-<target>.tar.gz`, holding the single binary (gdformat and gdlint
 run inside it), to the tag's GitHub release.

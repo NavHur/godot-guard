@@ -15,6 +15,7 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}
   cancel-in-progress: false
+  queue: max
 
 jobs:
   tag:
@@ -29,19 +30,43 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
-      - name: Tag the tested commit if its version is new
-        id: tag
-        env:
-          SHA: ${{ github.event.workflow_run.head_sha }}
+      - name: Read the workspace version
+        id: version
         run: |
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
-          tag="v$version"
-          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Tag the tested commit if its version is new
+        id: tag
+        shell: bash
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          tag="v$VERSION"
+          tag_ref="refs/tags/$tag"
+          if git ls-remote --exit-code --tags origin "$tag_ref" >/dev/null; then
             echo "$tag already exists; nothing to release."
             exit 0
+          else
+            lookup_status=$?
+            # Git exits 2 when no ref matches; other failures must stop the job.
+            if [ "$lookup_status" -ne 2 ]; then exit "$lookup_status"; fi
           fi
-          git push origin "$SHA:refs/tags/$tag"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if push_result=$(git push --porcelain origin "$SHA:$tag_ref"); then
+            printf '%s\n' "$push_result"
+            # Porcelain marks a newly created ref with *, and an up-to-date ref with =.
+            if grep -q $'^\*\t' <<< "$push_result"; then
+              echo "tag=$tag" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            push_status=$?
+            printf '%s\n' "$push_result" >&2
+            if git ls-remote --exit-code --tags origin "$tag_ref" >/dev/null; then
+              echo "$tag already exists; nothing to release."
+              exit 0
+            fi
+            exit "$push_status"
+          fi
 
   release:
     needs: tag
@@ -51,3 +76,4 @@ jobs:
     uses: ./.github/workflows/release.yml
     with:
       tag: ${{ needs.tag.outputs.tag }}
+      sha: ${{ github.event.workflow_run.head_sha }}

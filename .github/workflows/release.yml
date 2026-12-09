@@ -1,6 +1,6 @@
 name: Release
 
-# A hand-pushed tag starts this workflow; Auto release calls it with the tag it just pushed.
+# A hand-pushed tag starts this workflow; Auto release calls it with the tag and the tested commit.
 on:
   push:
     tags: ["v*"]
@@ -8,6 +8,10 @@ on:
     inputs:
       tag:
         description: The tag to build and publish.
+        required: true
+        type: string
+      sha:
+        description: The tested commit SHA to build.
         required: true
         type: string
 
@@ -38,7 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ inputs.sha || github.sha }}
           persist-credentials: false
       # rustup reads rust-toolchain.toml, so the runner builds with the pinned toolchain.
       - run: rustup show active-toolchain
