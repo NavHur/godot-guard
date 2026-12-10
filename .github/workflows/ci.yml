@@ -46,7 +46,7 @@ jobs:
 
       # Run extra checks in the required 3.13 leg; 3.9 only tests compatibility.
       # File size and complexity against the base; installs the pinned scorers under $RUNNER_TEMP/complexity.
-      - uses: NavHur/actions/checks@975dffebf48c2090d56663956f499ac950bfe04c # v1.0.4
+      - uses: NavHur/actions/checks@606b6f56992f8f9057e5ce29d996fe1058ae7840 # v1.0.7
         if: matrix.python-version == '3.13' && (success() || failure())
       - name: Check the whole tree's complexity
         if: matrix.python-version == '3.13' && (success() || failure())
