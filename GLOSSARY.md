@@ -1,0 +1,40 @@
+# godot-guard
+
+Guardrails for Godot 4 projects: format, lint, analyzer, and rule checks over a
+project's GDScript, gated by a ratchet baseline.
+
+## Language
+
+### Selecting scripts
+
+**Scope**:
+The scripts a command covers, resolved from what it was asked for (every
+scanned script, named files or directories, or the staged scripts).
+_Avoid_: selection (that is the request, not its result), file list
+
+**Sources**:
+Where the gate reads the scripts in its **Scope** from: the **Working tree** or
+a **Snapshot**.
+_Avoid_: sources config, copy
+
+**Working tree**:
+The project's files on disk as they are now; the **Sources** of every run that
+is not staged.
+
+**Snapshot**:
+The index's content of the staged scripts and the **Baseline**, exported to a
+temporary copy so the pre-commit gate judges what will be committed.
+_Avoid_: staged copy, sources
+
+**Resource map**:
+Each script's `extends` chain and `class_name`, used to exempt scripts that
+extend `Resource` from the interface cap. For a **Snapshot**, the **Scope**'s
+scripts come from the **Snapshot** and the index's other scripts from the
+**Working tree**.
+_Avoid_: surfaces (an implementation name)
+
+### Checking
+
+**Baseline**:
+The committed ratchet file recording each existing violation's value, so only
+new or worse violations fail.
