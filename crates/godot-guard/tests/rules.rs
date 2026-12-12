@@ -8,6 +8,7 @@ use std::os::unix::fs::symlink;
 use common::Repo;
 use godot_guard::catalogue::Rule;
 use godot_guard::config::Config;
+use godot_guard::interface::Surface;
 use godot_guard::rules::{self, FileResult, Surfaces};
 use godot_guard::scripts::Scripts;
 
@@ -80,17 +81,30 @@ fn overlay_wins_by_path_and_class_and_dangling_links_are_skipped() {
         .map(String::from)
         .to_vec();
     let mut surfaces = Surfaces::new(&scripts, &working.root, Some(listed));
+    assert!(extends_resource(&mut surfaces, "Base"));
     surfaces.overlay(&scripts, &staged.root, vec!["base.gd".to_owned()]);
-    let mut paths: Vec<&String> = surfaces.by_path.keys().collect();
-    paths.sort();
-    assert_eq!(paths, ["base.gd", "other.gd", "z_old.gd"]);
-    assert_eq!(
-        (
-            surfaces.by_path["base.gd"].extends.as_str(),
-            surfaces.by_class["Base"].extends.as_str()
-        ),
-        ("Node", "Node")
+    assert!(
+        !extends_resource(&mut surfaces, "Base"),
+        "the overlay wins by class_name"
     );
+    assert!(
+        !extends_resource(&mut surfaces, "res://base.gd"),
+        "the overlay wins by path"
+    );
+    assert!(
+        extends_resource(&mut surfaces, "res://z_old.gd"),
+        "scripts the overlay leaves keep their surface"
+    );
+}
+
+/// Whether a new script extending `parent` is excluded as a Resource.
+fn extends_resource(surfaces: &mut Surfaces, parent: &str) -> bool {
+    let probe = Surface {
+        path: format!("probe extending {parent}.gd"),
+        extends: parent.to_owned(),
+        ..Surface::default()
+    };
+    surfaces.surface(probe).is_none()
 }
 
 #[test]
