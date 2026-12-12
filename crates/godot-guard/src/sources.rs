@@ -1,18 +1,76 @@
-//! The selected staged scripts as they will be committed, exported from the git index for the pre-commit gate.
+//! Where the gate reads its scope's scripts from: the working tree, or, for the pre-commit gate, a snapshot
+//! of the selected staged scripts as they will be committed, exported from the git index.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::config::{BASELINE_NAME, Config};
 use crate::error::{Failure, Result};
+use crate::rules::Surfaces;
+use crate::scripts::Scripts;
 use crate::selection::is_script;
 use crate::tools::{Scratch, git};
 
 /// Each tool takes the first of its names found from the working directory upward.
 const TOOL_CONFIGS: [[&str; 2]; 2] = [["gdlintrc", ".gdlintrc"], ["gdformatrc", ".gdformatrc"]];
 
+/// The sources of a gate over `project`; a snapshot's copy lives as long as its `Sources`.
+pub struct Sources<'a>(Kind<'a>);
+
+enum Kind<'a> {
+    WorkingTree(&'a Config),
+    Snapshot {
+        project: &'a Config,
+        /// `project` rooted in the copy.
+        config: Box<Config>,
+        _copy: Scratch,
+    },
+}
+
+impl<'a> Sources<'a> {
+    pub fn working_tree(project: &'a Config) -> Sources<'a> {
+        Sources(Kind::WorkingTree(project))
+    }
+
+    /// A temporary copy of the index's `chosen` scripts and baseline, plus the tool configs.
+    ///
+    /// The baseline falls back to the working tree's when the index has none.
+    pub fn snapshot(project: &'a Config, chosen: &[String]) -> Result<Sources<'a>> {
+        let (copy, root) = export(project, chosen)?;
+        let mut config = project.clone();
+        config.root = root;
+        Ok(Sources(Kind::Snapshot {
+            project,
+            config: Box::new(config),
+            _copy: copy,
+        }))
+    }
+
+    /// The project's config, rooted where the scripts are read.
+    pub fn config(&self) -> &Config {
+        match &self.0 {
+            Kind::WorkingTree(project) => project,
+            Kind::Snapshot { config, .. } => config,
+        }
+    }
+
+    /// For a snapshot: the index's other scripts as in the working tree, overlaid with the snapshot's
+    /// `chosen`. None for the working tree, whose map `check` reads from the root.
+    pub fn resource_map(&self, chosen: &[String], scripts: &Scripts) -> Result<Option<Surfaces>> {
+        let Kind::Snapshot {
+            project, config, ..
+        } = &self.0
+        else {
+            return Ok(None);
+        };
+        let mut surfaces = Surfaces::new(scripts, &project.root, Some(indexed(project, chosen)?));
+        surfaces.overlay(scripts, &config.root, chosen.to_vec());
+        Ok(Some(surfaces))
+    }
+}
+
 /// Scripts in the index below the root, submodules' included, other than `chosen` and hidden ones.
-pub fn indexed(config: &Config, chosen: &[String]) -> Result<Vec<String>> {
+fn indexed(config: &Config, chosen: &[String]) -> Result<Vec<String>> {
     let names = git(config, &["ls-files", "-z", "--recurse-submodules"], None)?;
     Ok(names
         .split('\0')
@@ -39,11 +97,9 @@ fn copy_tool_configs(source: &Path, target: &Path) -> Result<()> {
     Ok(())
 }
 
-/// A config rooted in a temporary copy of the index's `chosen` scripts and baseline, plus the tool configs;
-/// the copy lives as long as the returned directory.
-///
-/// The baseline falls back to the working tree's when the index has none.
-pub fn snapshot(config: &Config, chosen: &[String]) -> Result<(Scratch, Config)> {
+/// Export the index's `chosen` scripts and baseline into a temporary directory; the copy and the root
+/// in it that matches `config.root`.
+fn export(config: &Config, chosen: &[String]) -> Result<(Scratch, PathBuf)> {
     let top = git(config, &["rev-parse", "--show-toplevel"], None)?;
     let top = fs::canonicalize(top.trim()).map_err(|e| Failure::crash(top.trim(), e))?;
     let temp = Scratch::new(".tmp")?;
@@ -77,7 +133,5 @@ pub fn snapshot(config: &Config, chosen: &[String]) -> Result<(Scratch, Config)>
         fs::copy(&baseline, root.join(BASELINE_NAME))
             .map_err(|e| Failure::crash(baseline.display(), e))?;
     }
-    let mut sources = config.clone();
-    sources.root = root;
-    Ok((temp, sources))
+    Ok((temp, root))
 }

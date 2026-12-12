@@ -8,11 +8,10 @@ use crate::check::{self, Request};
 use crate::config::{Config, TestScript};
 use crate::error::{Failure, Result};
 use crate::jobs::worker_count;
-use crate::rules::Surfaces;
 use crate::schedule::{Out, Phase, Step, run_steps};
 use crate::scripts::Scripts;
 use crate::selection::{Extent, Scope};
-use crate::snapshot::{indexed, snapshot};
+use crate::sources::Sources;
 use crate::toolkit;
 use crate::tools::{self, Echo, Env, Scratch, run_godot, run_process};
 
@@ -95,12 +94,11 @@ pub fn script_steps(test: &TestScript) -> Vec<(String, Vec<String>)> {
         .collect()
 }
 
-/// What the steps share: the config, the copy the scripts are read from, and the run's script cache.
+/// What the steps share: the config, where the scripts are read from, and the run's script cache.
 pub struct Plan<'a> {
     pub config: &'a Config,
     pub scope: &'a Scope,
-    /// The snapshot's config, or `config` itself.
-    pub sources: &'a Config,
+    pub sources: &'a Sources<'a>,
     pub scripts: &'a Scripts,
     /// The analyzer script, written out for Godot.
     pub analyzer: &'a Path,
@@ -123,7 +121,7 @@ pub fn steps_for<'a>(plan: &'a Plan<'a>, depth: Depth) -> Vec<Step<'a>> {
 
 /// The steps of the fast gate: format, lint, and check.
 fn fast_steps<'a>(plan: &'a Plan<'a>) -> Vec<Step<'a>> {
-    let (gate, root) = (&plan.config.gate, &plan.sources.root);
+    let (gate, root) = (&plan.config.gate, &plan.sources.config().root);
     let files = &plan.scope.scripts;
     let mut steps = Vec::new();
     if gate.format {
@@ -198,32 +196,20 @@ fn godot_step<'a>(plan: &'a Plan<'a>, name: String, args: Vec<String>) -> Step<'
 }
 
 fn check_step(plan: &Plan, echo: Option<Echo>) -> Result<i32> {
-    let scope = plan.scope.existing_in(&plan.sources.root);
+    let config = plan.sources.config();
+    let scope = plan.scope.existing_in(&config.root);
     let request = Request {
-        surfaces: resource_map(plan)?,
+        surfaces: plan
+            .sources
+            .resource_map(&plan.scope.scripts, plan.scripts)?,
         as_json: false,
     };
-    let (status, text) = check::check(plan.sources, &scope, request, plan.scripts)?;
+    let (status, text) = check::check(config, &scope, request, plan.scripts)?;
     match echo {
         Some(echo) => echo(&text),
         None => tools::write_stdout(&text)?,
     }
     Ok(status)
-}
-
-/// For a snapshot: the index's other scripts as in the working tree, overlaid with the snapshot's.
-fn resource_map(plan: &Plan) -> Result<Option<Surfaces>> {
-    if std::ptr::eq(plan.sources, plan.config) {
-        return Ok(None);
-    }
-    let chosen = &plan.scope.scripts;
-    let mut surfaces = Surfaces::new(
-        plan.scripts,
-        &plan.config.root,
-        Some(indexed(plan.config, chosen)?),
-    );
-    surfaces.overlay(plan.scripts, &plan.sources.root, chosen.to_vec());
-    Ok(Some(surfaces))
 }
 
 /// The analyzer script in a temporary directory, for Godot's `--script`.
@@ -234,13 +220,12 @@ fn write_analyzer() -> Result<(Scratch, PathBuf)> {
     Ok((temp, path))
 }
 
-fn run_gate(config: &Config, scope: &Scope, depth: Depth, sources: Option<&Config>) -> Result<i32> {
+fn run_gate(config: &Config, scope: &Scope, depth: Depth, sources: &Sources) -> Result<i32> {
     if !scope.is_full() && scope.scripts.is_empty() && depth == Depth::Fast {
         tools::write_stdout("godot-guard gate: no GDScript files selected\n")?;
         return Ok(0);
     }
     let jobs = worker_count(config.gate.jobs)?;
-    let sources = sources.unwrap_or(config);
     let written = (depth == Depth::Full && config.gate.analyzer)
         .then(write_analyzer)
         .transpose()?;
@@ -263,7 +248,7 @@ fn run_gate(config: &Config, scope: &Scope, depth: Depth, sources: Option<&Confi
 /// A staged scope checks the index's content of its scripts, not the working tree's.
 pub fn gate(config: &Config, depth: Depth, scope: &Scope) -> Result<i32> {
     if scope.extent != Extent::Staged {
-        return run_gate(config, scope, depth, None);
+        return run_gate(config, scope, depth, &Sources::working_tree(config));
     }
     gate_staged(config, depth, scope)
 }
@@ -279,8 +264,8 @@ fn gate_staged(config: &Config, depth: Depth, scope: &Scope) -> Result<i32> {
         return Ok(1);
     }
     if scope.scripts.is_empty() {
-        return run_gate(config, scope, depth, None);
+        return run_gate(config, scope, depth, &Sources::working_tree(config));
     }
-    let (_copy, sources) = snapshot(config, &scope.scripts)?;
-    run_gate(config, scope, depth, Some(&sources))
+    let sources = Sources::snapshot(config, &scope.scripts)?;
+    run_gate(config, scope, depth, &sources)
 }

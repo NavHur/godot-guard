@@ -9,16 +9,18 @@ use godot_guard::gate::{Depth, Plan, steps_for};
 use godot_guard::schedule::Phase;
 use godot_guard::scripts::Scripts;
 use godot_guard::selection::{self, Selection};
+use godot_guard::sources::Sources;
 
 fn planned(gate: &str, depth: Depth) -> Vec<(String, Phase)> {
     let repo = Repo::new(&[], Some(&format!("gate:\n{gate}")));
     let config = repo.config();
     let scripts = Scripts::new();
     let scope = selection::resolve(&config, Selection::Files(&[])).unwrap();
+    let sources = Sources::working_tree(&config);
     let plan = Plan {
         config: &config,
         scope: &scope,
-        sources: &config,
+        sources: &sources,
         scripts: &scripts,
         analyzer: Path::new("/tmp/analyze_scripts.gd"),
     };

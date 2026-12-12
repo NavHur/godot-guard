@@ -23,7 +23,7 @@ pub mod schedule;
 pub mod scripts;
 pub mod selection;
 pub mod settings;
-pub mod snapshot;
+pub mod sources;
 pub mod toolkit;
 pub mod tools;
 pub mod yaml;
