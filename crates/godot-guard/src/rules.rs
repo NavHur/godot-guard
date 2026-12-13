@@ -117,8 +117,8 @@ pub struct FileResult {
 ///
 /// Every script under the root is read when `paths` is None; unreadable scripts are skipped.
 pub struct Surfaces {
-    pub by_path: HashMap<String, Surface>,
-    pub by_class: HashMap<String, Surface>,
+    by_path: HashMap<String, Surface>,
+    by_class: HashMap<String, Surface>,
 }
 
 impl Surfaces {

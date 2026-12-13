@@ -137,6 +137,10 @@ run inside it), to the tag's GitHub release.
   `item_path`), where 0.4.0 formats them where each item is made.
   Allowed deviation: `selection.rs` holds the script selection that 0.4.0
   spreads over `config.py`, `check.py`, and `snapshot.py`.
+  Allowed deviation: `sources.rs` holds where the gate reads its scripts
+  from (`Sources`: the working tree, or the index's snapshot) and builds a
+  snapshot's Resource map, where 0.4.0 tells the two apart with
+  `sources is config` and builds the map in `gate.py`'s `resource_map`.
   Allowed deviation: a `Problem` carries no level. `check` gives each one
   its rule's level as it reports them and drops rules set to off, where
   0.4.0 sets a level on each problem as it is made and filters off rules in
