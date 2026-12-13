@@ -23,6 +23,8 @@ enum Kind<'a> {
         project: &'a Config,
         /// `project` rooted in the copy.
         config: Box<Config>,
+        /// The scripts exported into the copy.
+        chosen: Vec<String>,
         _copy: Scratch,
     },
 }
@@ -42,6 +44,7 @@ impl<'a> Sources<'a> {
         Ok(Sources(Kind::Snapshot {
             project,
             config: Box::new(config),
+            chosen: chosen.to_vec(),
             _copy: copy,
         }))
     }
@@ -54,17 +57,20 @@ impl<'a> Sources<'a> {
         }
     }
 
-    /// For a snapshot: the index's other scripts as in the working tree, overlaid with the snapshot's
-    /// `chosen`. None for the working tree, whose map `check` reads from the root.
-    pub fn resource_map(&self, chosen: &[String], scripts: &Scripts) -> Result<Option<Surfaces>> {
+    /// For a snapshot: the index's other scripts as in the working tree, overlaid with the scripts the
+    /// snapshot exported. None for the working tree, whose map `check` reads from the root.
+    pub fn resource_map(&self, scripts: &Scripts) -> Result<Option<Surfaces>> {
         let Kind::Snapshot {
-            project, config, ..
+            project,
+            config,
+            chosen,
+            ..
         } = &self.0
         else {
             return Ok(None);
         };
         let mut surfaces = Surfaces::new(scripts, &project.root, Some(indexed(project, chosen)?));
-        surfaces.overlay(scripts, &config.root, chosen.to_vec());
+        surfaces.overlay(scripts, &config.root, chosen.clone());
         Ok(Some(surfaces))
     }
 }

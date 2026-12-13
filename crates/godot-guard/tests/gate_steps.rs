@@ -17,7 +17,7 @@ fn working_tree_leaves_the_resource_map_to_check_at_the_project_root() {
     let config = repo.config();
     let sources = Sources::working_tree(&config);
     assert_eq!(sources.config().root, config.root);
-    let map = sources.resource_map(&[], &Scripts::new()).unwrap();
+    let map = sources.resource_map(&Scripts::new()).unwrap();
     assert!(map.is_none());
 }
 

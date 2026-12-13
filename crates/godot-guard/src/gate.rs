@@ -199,9 +199,7 @@ fn check_step(plan: &Plan, echo: Option<Echo>) -> Result<i32> {
     let config = plan.sources.config();
     let scope = plan.scope.existing_in(&config.root);
     let request = Request {
-        surfaces: plan
-            .sources
-            .resource_map(&plan.scope.scripts, plan.scripts)?,
+        surfaces: plan.sources.resource_map(plan.scripts)?,
         as_json: false,
     };
     let (status, text) = check::check(config, &scope, request, plan.scripts)?;
