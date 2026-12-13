@@ -95,6 +95,28 @@ fn overlay_wins_by_path_and_class_and_dangling_links_are_skipped() {
         extends_resource(&mut surfaces, "res://z_old.gd"),
         "scripts the overlay leaves keep their surface"
     );
+
+    // Only a vacant path accepts a new Resource parent.
+    for path in ["dangling.gd", "other.gd"] {
+        surfaces.surface(Surface {
+            path: path.to_owned(),
+            extends: "Resource".to_owned(),
+            ..Surface::default()
+        });
+    }
+    assert!(extends_resource(&mut surfaces, "res://dangling.gd"));
+    assert!(!extends_resource(&mut surfaces, "res://other.gd"));
+}
+
+#[test]
+fn overlay_installs_a_resource_by_class_and_path() {
+    let working = Repo::new(&[("base.gd", "class_name Base\nextends Node\n")], None);
+    let staged = Repo::new(&[("base.gd", "class_name Base\nextends Resource\n")], None);
+    let scripts = Scripts::new();
+    let mut surfaces = Surfaces::new(&scripts, &working.root, None);
+    surfaces.overlay(&scripts, &staged.root, vec!["base.gd".to_owned()]);
+    assert!(extends_resource(&mut surfaces, "Base"));
+    assert!(extends_resource(&mut surfaces, "res://base.gd"));
 }
 
 /// Whether a new script extending `parent` is excluded as a Resource.

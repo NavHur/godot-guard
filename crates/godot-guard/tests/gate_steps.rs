@@ -11,6 +11,16 @@ use godot_guard::scripts::Scripts;
 use godot_guard::selection::{self, Selection};
 use godot_guard::sources::Sources;
 
+#[test]
+fn working_tree_leaves_the_resource_map_to_check_at_the_project_root() {
+    let repo = Repo::new(&[], None);
+    let config = repo.config();
+    let sources = Sources::working_tree(&config);
+    assert_eq!(sources.config().root, config.root);
+    let map = sources.resource_map(&[], &Scripts::new()).unwrap();
+    assert!(map.is_none());
+}
+
 fn planned(gate: &str, depth: Depth) -> Vec<(String, Phase)> {
     let repo = Repo::new(&[], Some(&format!("gate:\n{gate}")));
     let config = repo.config();

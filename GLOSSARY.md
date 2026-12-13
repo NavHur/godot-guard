@@ -36,5 +36,6 @@ _Avoid_: surfaces (an implementation name)
 ### Checking
 
 **Baseline**:
-The committed ratchet file recording each existing violation's value, so only
-new or worse violations fail.
+The committed file recording over-limit measurements for ratcheted rules.
+New or worse violations fail `check`. When an in-scope violation improves or
+disappears, `check` fails until the entry is lowered or removed.
