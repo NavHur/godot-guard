@@ -176,6 +176,45 @@ fn verbose_logs_the_default_config_when_there_is_no_file() {
 }
 
 #[test]
+fn a_fallback_replaces_the_defaults_only_when_there_is_no_file() {
+    use gdlint::cli::run_with_fallback;
+    use gdlint::config::Fallback;
+    use pycompat::yaml::Value;
+
+    let fallback = Fallback {
+        name: "the test policy",
+        entries: vec![("max-line-length", Value::Int(5))],
+    };
+    let lint = |files: &[(&str, &str)], name: &str| {
+        let dir = project(name, files);
+        let args = ["-v".to_owned(), "a.gd".to_owned()];
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let status =
+            run_with_fallback(&args, &dir, &gdscript::parse, &fallback, &mut out, &mut err);
+        std::fs::remove_dir_all(&dir).unwrap();
+        let text = |bytes| String::from_utf8(bytes).unwrap();
+        (status.unwrap(), text(out), text(err))
+    };
+    let (status, out, err) = lint(&[("a.gd", "var a = 1\n")], "fallback");
+    let log: Vec<&str> = out.lines().collect();
+    assert_eq!(
+        log[..3],
+        [
+            "INFO:root:No 'gdlintrc' nor '.gdlintrc' found. Using the test policy...",
+            "INFO:root:Loaded config:",
+            "INFO:root:('max-line-length', 5)",
+        ]
+    );
+    assert_eq!(status, 1, "{err}");
+    assert!(err.contains("(max-line-length)"), "{err}");
+
+    let with_file = [("a.gd", "var a = 1\n"), ("gdlintrc", "max-returns: 2\n")];
+    let (status, out, err) = lint(&with_file, "fallback-file");
+    assert!(out.contains("INFO:root:Config file found:"), "{out}");
+    assert_eq!((status, err.as_str()), (0, ""));
+}
+
+#[test]
 fn verbose_logs_the_file_then_each_default_it_lacks() {
     let dir = project(
         "verbose-file",

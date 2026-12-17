@@ -110,6 +110,34 @@ pub fn default_entries() -> Vec<(&'static str, Value)> {
     ]
 }
 
+/// The config gdlint uses when it finds no `gdlintrc` or `.gdlintrc`: its entries, and the name `--verbose`
+/// gives it.
+#[derive(Clone, Debug)]
+pub struct Fallback {
+    pub name: &'static str,
+    pub entries: Vec<(&'static str, Value)>,
+}
+
+impl Fallback {
+    /// gdtoolkit's `DEFAULT_CONFIG`, which `--verbose` calls the default config.
+    pub fn defaults() -> Fallback {
+        Fallback {
+            name: "default config",
+            entries: default_entries(),
+        }
+    }
+
+    /// The loaded config, missing keys taken from gdtoolkit's defaults.
+    pub fn config(&self) -> Result<Config, ConfigError> {
+        let entries = self
+            .entries
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), value.clone()))
+            .collect();
+        Config::from_entries(entries)
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub struct ConfigError(pub String);
 
@@ -144,11 +172,9 @@ pub struct Config {
 impl Config {
     /// gdlint's defaults.
     pub fn defaults() -> Config {
-        let entries = default_entries()
-            .into_iter()
-            .map(|(k, v)| (k.to_owned(), v))
-            .collect();
-        Config::from_entries(entries).expect("the default config is valid")
+        Fallback::defaults()
+            .config()
+            .expect("the default config is valid")
     }
 
     /// A config from a `.gdlintrc`'s top-level mapping, missing keys taken from the defaults, as
