@@ -144,6 +144,8 @@ pub struct Config {
     pub rules: Vec<(Rule, Level)>,
     pub boundaries: Vec<Boundary>,
     pub relaxed_warnings: Vec<String>,
+    /// `baseline`: whether the baseline file grants allowances. When false, every entry left in it fails.
+    pub baseline: bool,
     pub gate: Gate,
 }
 
@@ -166,6 +168,7 @@ impl Config {
             rules: Rule::defaults().collect(),
             boundaries: Vec::new(),
             relaxed_warnings: Vec::new(),
+            baseline: true,
             gate: Gate {
                 format: true,
                 lint: true,

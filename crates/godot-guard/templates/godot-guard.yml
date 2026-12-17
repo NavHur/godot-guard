@@ -20,6 +20,7 @@ rules:
   per-frame-allocation: warn
 relaxed-warnings: []
 boundaries: []
+baseline: true  # false: the baseline file grants nothing, and each rule with entries left fails
 gate:
   format: true
   lint: true

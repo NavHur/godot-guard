@@ -6,7 +6,7 @@ use std::path::Path;
 use crate::analyzer_config;
 use crate::baseline::{self, Judge};
 use crate::catalogue::Rule;
-use crate::config::{BASELINE_NAME, Config, Level};
+use crate::config::{BASELINE_NAME, CONFIG_NAME, Config, Level};
 use crate::error::Result;
 use crate::json::{self, Json};
 use crate::rules::{self, FileResult, Problem, Surfaces};
@@ -39,6 +39,7 @@ fn problems_of(
         }
     }
     problems.extend(judge.missing(results, subset));
+    problems.extend(judge.debt());
     Ok(problems)
 }
 
@@ -190,6 +191,13 @@ pub fn update_baseline(
     mode: BaselineMode,
     scripts: &Scripts,
 ) -> Result<(i32, String)> {
+    if !config.baseline {
+        let message = format!(
+            "{CONFIG_NAME} sets baseline: false, so godot-guard baseline records nothing; \
+             fix the items over their limits and delete {BASELINE_NAME}\n"
+        );
+        return Ok((1, message));
+    }
     let path = config.baseline_path();
     match (mode, path.exists()) {
         (BaselineMode::Create, true) => {

@@ -10,7 +10,7 @@ use crate::yaml::Value;
 use pycompat::{builtins, string};
 
 pub const DEFAULT_EXCLUDE: [&str; 2] = ["addons/**", ".godot/**"];
-const TOP_KEYS: [&str; 7] = [
+const TOP_KEYS: [&str; 8] = [
     "paths",
     "exclude",
     "limits",
@@ -18,6 +18,7 @@ const TOP_KEYS: [&str; 7] = [
     "relaxed-warnings",
     "boundaries",
     "gate",
+    "baseline",
 ];
 const GATE_KEYS: [&str; 9] = [
     "format",
@@ -161,6 +162,14 @@ pub fn apply(config: &mut Config, data: Option<Value>) -> Result<()> {
         Some(value) => relaxed(value)?,
         None => Vec::new(),
     };
+    set_given(
+        &mut config.baseline,
+        given(&data, "baseline"),
+        |setting| match setting {
+            Value::Bool(setting) => Ok(*setting),
+            _ => Err(fail("baseline must be true or false")),
+        },
+    )?;
     validate_limits(config, &limits)?;
     validate_rules(config, &rules)?;
     validate_gate(config, &gate)?;
