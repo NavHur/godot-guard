@@ -212,10 +212,25 @@ fn write_analyzer() -> Result<(Scratch, PathBuf)> {
     Ok((temp, path))
 }
 
+fn empty_fast_gate(config: &Config, scope: &Scope) -> Result<i32> {
+    if !config.baseline {
+        let request = Request {
+            surfaces: None,
+            as_json: false,
+        };
+        let (status, text) = check::check(config, scope, request, &Scripts::new())?;
+        if status != 0 {
+            tools::write_stdout(&text)?;
+            return Ok(status);
+        }
+    }
+    tools::write_stdout("godot-guard gate: no GDScript files selected\n")?;
+    Ok(0)
+}
+
 fn run_gate(config: &Config, scope: &Scope, depth: Depth, sources: &Sources) -> Result<i32> {
     if !scope.is_full() && scope.scripts.is_empty() && depth == Depth::Fast {
-        tools::write_stdout("godot-guard gate: no GDScript files selected\n")?;
-        return Ok(0);
+        return empty_fast_gate(sources.config(), scope);
     }
     let jobs = worker_count(config.gate.jobs)?;
     let written = (depth == Depth::Full && config.gate.analyzer)
@@ -255,7 +270,7 @@ fn gate_staged(config: &Config, depth: Depth, scope: &Scope) -> Result<i32> {
     if !links.is_empty() {
         return Ok(1);
     }
-    if scope.scripts.is_empty() {
+    if scope.scripts.is_empty() && config.baseline {
         return run_gate(config, scope, depth, &Sources::working_tree(config));
     }
     let sources = Sources::snapshot(config, &scope.scripts)?;

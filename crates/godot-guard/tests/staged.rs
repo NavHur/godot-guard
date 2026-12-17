@@ -256,3 +256,25 @@ fn config_root_below_the_git_root() {
     assert!(run.stdout.contains(", 1 file\n"), "{run:?}");
     assert!(!run.stdout.contains("other.gd"), "{run:?}");
 }
+
+#[test]
+fn baseline_only_commit_checks_forbidden_debt_in_the_index() {
+    let shim = Shim::new();
+    shim.init();
+    shim.repo.write(".godot-guard.yml", "baseline: false\n");
+    let baseline = ".godot-guard-baseline.json";
+    let debt = r#"{"interface-cap": {"wide.gd": 9}}"#;
+    shim.stage(baseline, debt, "{}");
+    let run = shim.run(&["gate", "--fast", "--staged"]);
+    assert_eq!(run.status, 1, "{run:?}");
+    assert!(
+        run.stdout
+            .contains("Remove all interface-cap baseline entries"),
+        "{run:?}"
+    );
+
+    shim.stage(baseline, "{}", debt);
+    let run = shim.run(&["gate", "--fast", "--staged"]);
+    assert_eq!(run.status, 0, "{run:?}");
+    assert_eq!(run.stdout, "godot-guard gate: no GDScript files selected\n");
+}

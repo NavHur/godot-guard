@@ -216,7 +216,9 @@ Run from anywhere inside the repo; the root is the nearest directory holding
     do not), then the exported content of the selected ones, whose paths and
     `class_name`s win. A script staged for deletion is left out, and so is
     one the map cannot read, such as a dangling symlink.
-    Nothing selected means nothing to do, exit 0.
+    With no scripts selected, exit 0 unless `baseline: false` requires
+    checking for debt. In that case, staged runs check the index baseline
+    and any recorded entries fail the gate.
   - full (default, pre-push and CI): the whole configured gate in this order,
     stopping at the first failure: format, lint, check, steps, import,
     analyzer, tests, test-commands, smoke. Godot steps go through `run`. Print
