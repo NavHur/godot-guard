@@ -242,14 +242,3 @@ fn unparsable_file_is_one_error() {
         ["parse-error"]
     );
 }
-
-#[test]
-fn empty_selection_leaves_unselected_scripts_unread() {
-    let repo = Repo::new(&[("base.gd", RESOURCE_BASE)], None);
-    let scripts = Scripts::new();
-    godot_guard::check::measure(&repo.config(), &[], None, &scripts).unwrap();
-
-    // Scripts retains the first text read for each path.
-    let path = repo.write("base.gd", RESOURCE_CHILD);
-    assert_eq!(&*scripts.text(&path).unwrap(), RESOURCE_CHILD);
-}

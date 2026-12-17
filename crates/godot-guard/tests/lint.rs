@@ -87,4 +87,6 @@ fn dash_leading_scripts_are_paths_even_when_they_look_like_help() {
             assert!(run.stderr.contains(&format!("{path}:1: Error:")), "{run:?}");
         }
     }
+    let run = repo.run(&["format"]);
+    assert!(!run.stderr.contains("not recognized"), "{run:?}");
 }

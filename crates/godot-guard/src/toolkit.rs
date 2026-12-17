@@ -117,6 +117,17 @@ pub fn gdlint(
 }
 
 /// `gdformat ARGS` in `root`; it reads no stdin when captured.
+/// `files` as gdformat arguments: a dash-leading name gets `./` so it reads as a path, not an option.
+pub fn path_args(files: &[String]) -> impl Iterator<Item = String> + '_ {
+    files.iter().map(|path| {
+        if path.starts_with('-') {
+            format!("./{path}")
+        } else {
+            path.clone()
+        }
+    })
+}
+
 pub fn gdformat(args: &[String], root: &Path, echo: Option<Echo>) -> Result<i32> {
     let captured = echo.is_some();
     streams(echo, |stdout, stderr| {

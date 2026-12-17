@@ -102,8 +102,9 @@ excluded_directories: !!set {.git: null, .godot: null, .venv: null}
 
 A project's own `.gdlintrc` replaces the policy entirely: keys it leaves out
 take gdlint's defaults, not the policy's. `godot-guard lint -v` names the
-config it used. `gate --staged` copies the project's `.gdlintrc` into its
-snapshot, and without one lints the snapshot under the fleet policy too. The
+config it used. `gate --staged` lints the snapshot with the config gdlint
+finds from the project root (the working tree's `.gdlintrc`, else the fleet
+policy). The
 standalone `gdlint` binary built from this repository keeps gdtoolkit's
 defaults.
 

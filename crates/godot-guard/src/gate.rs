@@ -22,13 +22,7 @@ fn format_files(files: &[String], root: &Path, echo: Option<Echo>) -> Result<i32
         return Ok(0);
     }
     let mut args = vec!["--check".to_owned()];
-    args.extend(files.iter().map(|path| {
-        if path.starts_with('-') {
-            format!("./{path}")
-        } else {
-            path.clone()
-        }
-    }));
+    args.extend(toolkit::path_args(files));
     toolkit::gdformat(&args, root, echo)
 }
 

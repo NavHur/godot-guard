@@ -177,7 +177,11 @@ fn format_files(config: &Config, files: &[String]) -> Result<i32> {
         println!("godot-guard format: no GDScript files selected");
         return Ok(0);
     }
-    toolkit::gdformat(&paths, &config.root, None)
+    toolkit::gdformat(
+        &toolkit::path_args(&paths).collect::<Vec<_>>(),
+        &config.root,
+        None,
+    )
 }
 
 /// gdlint over the selected scripts, as the gate's lint step runs it; `-v` logs the config it uses.
