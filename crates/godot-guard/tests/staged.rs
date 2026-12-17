@@ -94,6 +94,16 @@ fn lint_reads_the_tool_configs_copied_into_the_snapshot() {
 }
 
 #[test]
+fn without_a_gdlintrc_the_snapshot_lints_under_the_fleet_policy() {
+    let shim = staged_content();
+    let unused_local = "extends Node\n\n\nfunc f() -> void:\n\tvar _unused := 1\n";
+    shim.stage("a.gd", unused_local, unused_local);
+    let run = shim.run(&["gate", "--fast", "--staged", "--jobs", "3"]);
+    assert_eq!(run.status, 0, "{run:?}");
+    assert!(run.stdout.contains("== lint passed"), "{run:?}");
+}
+
+#[test]
 fn valid_staged_content_passes_with_a_broken_working_copy() {
     let shim = staged_content();
     shim.stage("a.gd", CLEAN, "func f(:\n");

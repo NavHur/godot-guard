@@ -8,8 +8,37 @@ use std::cell::RefCell;
 use std::io::{self, Write};
 use std::path::Path;
 
+use gdlint::config::Fallback;
+use pycompat::yaml::Value;
+
 use crate::error::{Failure, Result};
 use crate::tools::{self, Echo};
+
+/// The fleet's local variable names: snake case, where a leading `_` marks an unused local, as the analyzer
+/// expects.
+const FLEET_LOCAL_NAME: &str = "_?[a-z][a-z0-9]*(_[a-z0-9]+)*";
+/// Directories gdlint's walk skips under the fleet policy.
+const FLEET_EXCLUDED_DIRECTORIES: [&str; 3] = [".git", ".godot", ".venv"];
+
+/// The gdlint config used where a project has no `gdlintrc` or `.gdlintrc`: gdtoolkit's defaults, with
+/// the fleet's local variable names and excluded directories.
+pub fn fleet_policy() -> Fallback {
+    let mut entries = gdlint::config::default_entries();
+    for (key, value) in &mut entries {
+        match *key {
+            "function-variable-name" => *value = Value::Str(FLEET_LOCAL_NAME.to_owned()),
+            "excluded_directories" => {
+                let names = FLEET_EXCLUDED_DIRECTORIES.map(|name| Value::Str(name.to_owned()));
+                *value = Value::Set(names.to_vec());
+            }
+            _ => {}
+        }
+    }
+    Fallback {
+        name: "godot-guard's fleet policy",
+        entries,
+    }
+}
 
 /// One of two writers onto a shared buffer.
 struct Merged<'a>(&'a RefCell<Vec<u8>>);
@@ -57,10 +86,11 @@ fn streams(
     result
 }
 
-/// `gdlint ARGS` in `root`.
+/// `gdlint ARGS` in `root`, under the fleet policy where gdlint finds no config file.
 pub fn gdlint(args: &[String], root: &Path, echo: Option<Echo>) -> Result<i32> {
+    let fallback = fleet_policy();
     streams(echo, |out, err| {
-        gdlint::cli::run(args, root, &gdscript::parse, out, err)
+        gdlint::cli::run_with_fallback(args, root, &gdscript::parse, &fallback, out, err)
     })
     .map_err(|e| Failure::crash("writing gdlint's output", e))
 }
@@ -92,6 +122,45 @@ mod tests {
     fn a_closed_pipe_is_status_1_not_an_error() {
         let result = excuse_closed_pipe(Err(io::ErrorKind::BrokenPipe.into()));
         assert_eq!(result.unwrap(), 1);
+    }
+
+    #[test]
+    fn the_fleet_policy_changes_two_defaults_and_keeps_the_rest() {
+        let defaults = gdlint::config::default_entries();
+        let fleet = fleet_policy().entries;
+        let keys = |entries: &[(&'static str, Value)]| -> Vec<&'static str> {
+            entries.iter().map(|(k, _)| *k).collect()
+        };
+        assert_eq!(keys(&fleet), keys(&defaults));
+        let changed: Vec<&str> = fleet
+            .iter()
+            .zip(&defaults)
+            .filter(|(f, d)| f.1 != d.1)
+            .map(|(f, _)| f.0)
+            .collect();
+        assert_eq!(changed, ["function-variable-name", "excluded_directories"]);
+        assert!(fleet_policy().config().is_ok());
+    }
+
+    #[test]
+    fn the_fleet_policy_walks_past_venv_and_godot() {
+        let project = tempfile::tempdir().unwrap();
+        for hidden in [".venv/lib/bad.gd", ".godot/bad.gd"] {
+            let path = project.path().join(hidden);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "var BadName = 1\n").unwrap();
+        }
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let args = [".".to_owned()];
+        let status = gdlint::cli::run_with_fallback(
+            &args,
+            project.path(),
+            &gdscript::parse,
+            &fleet_policy(),
+            &mut out,
+            &mut err,
+        );
+        assert_eq!(status.unwrap(), 0, "{}", String::from_utf8_lossy(&err));
     }
 
     #[test]

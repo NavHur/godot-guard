@@ -92,7 +92,8 @@ fn nearest(start: &Path, names: &[&str]) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-/// Copy the gdlint and gdformat configs the tools would find from `source` into `target`.
+/// Copy the gdlint and gdformat configs the tools would find from `source` into `target`. Without a gdlint
+/// config, gdlint in the copy finds none either and uses the fleet policy, as in the working tree.
 fn copy_tool_configs(source: &Path, target: &Path) -> Result<()> {
     for names in TOOL_CONFIGS {
         if let Some(found) = nearest(source, &names) {
