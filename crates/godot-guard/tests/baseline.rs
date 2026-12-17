@@ -246,3 +246,110 @@ fn subset_check_reports_a_missing_function_in_such_a_file() {
     assert!(output.contains("baseline entry 'a::b.gd::work' no longer exists"));
     assert!(output.contains("baseline entry 'a::b.gd' no longer exists"));
 }
+
+/// `Busy`'s project with `baseline: false`, its baseline recording both over-limit functions.
+fn forbidden_debt() -> Busy {
+    let busy = Busy::new();
+    busy.repo
+        .write(".godot-guard.yml", &format!("{CONFIG}baseline: false\n"));
+    let busy = Busy {
+        config: busy.repo.config(),
+        repo: busy.repo,
+    };
+    busy.record(&[("a.gd::busy", 4), ("b.gd::other", 3)]);
+    busy
+}
+
+#[test]
+fn without_a_baseline_every_recorded_entry_fails_check_and_gate() {
+    let busy = forbidden_debt();
+    let message = ".godot-guard-baseline.json:2: Remove all cognitive-complexity baseline entries: 2 remain. (cognitive-complexity)";
+    let check = busy.repo.run(&["check"]);
+    assert_eq!(check.status, 1, "{check:?}");
+    assert!(check.stdout.contains(message), "{check:?}");
+    let gate = busy.repo.run(&["gate", "--fast"]);
+    assert_eq!(gate.status, 1, "{gate:?}");
+    assert!(gate.stdout.contains(message), "{gate:?}");
+}
+
+#[test]
+fn without_a_baseline_a_recorded_item_over_its_limit_fails_as_unrecorded() {
+    let busy = forbidden_debt();
+    let run = busy.repo.run(&["check"]);
+    assert_eq!(run.status, 1, "{run:?}");
+    assert!(
+        run.stdout
+            .contains("a.gd:4: busy has cognitive complexity 4 (max 2) (cognitive-complexity)"),
+        "{run:?}"
+    );
+    assert!(!run.stdout.contains("(baseline"), "{run:?}");
+    assert!(
+        run.stdout.contains("3 errors, 0 warnings, 2 files"),
+        "{run:?}"
+    );
+}
+
+#[test]
+fn without_a_baseline_an_empty_file_grants_nothing_and_passes_once_fixed() {
+    let calm = Repo::new(&[("a.gd", "extends Node\n")], Some("baseline: false\n"));
+    std::fs::write(calm.config().baseline_path(), Data::empty().dump()).unwrap();
+    let run = calm.run(&["check"]);
+    assert_eq!(run.status, 0, "{run:?}");
+}
+
+#[test]
+fn without_a_baseline_the_baseline_command_refuses() {
+    let busy = forbidden_debt();
+    let before = std::fs::read(busy.config.baseline_path()).unwrap();
+    for args in [&["baseline"][..], &["baseline", "--init", "--force"]] {
+        let run = busy.repo.run(args);
+        assert_eq!(run.status, 1, "{run:?}");
+        assert!(
+            run.stdout.contains(
+                ".godot-guard.yml sets baseline: false, so godot-guard baseline records nothing"
+            ),
+            "{run:?}"
+        );
+    }
+    assert_eq!(std::fs::read(busy.config.baseline_path()).unwrap(), before);
+}
+
+#[test]
+fn baseline_must_be_true_or_false() {
+    let repo = Repo::new(&[], Some("baseline: maybe\n"));
+    let run = repo.run(&["check"]);
+    assert_eq!(run.status, 2, "{run:?}");
+    assert!(
+        run.stderr
+            .contains(".godot-guard.yml: baseline must be true or false"),
+        "{run:?}"
+    );
+}
+
+#[test]
+fn forbidden_debt_alone_fails_a_clean_subset_even_for_warn_and_off() {
+    for level in ["error", "warn", "off"] {
+        let busy = forbidden_debt();
+        let repo = &busy.repo;
+        repo.write("clean.gd", "extends Node\n");
+        repo.write(
+            ".godot-guard.yml",
+            &format!("baseline: false\nrules:\n  cognitive-complexity: {level}\n"),
+        );
+        let run = repo.run(&["check", "--json", "clean.gd"]);
+        assert_eq!(run.status, 1, "{run:?}");
+        let report: serde_json::Value = serde_json::from_str(&run.stdout).unwrap();
+        let problems = report["problems"].as_array().unwrap();
+        assert_eq!(problems.len(), 1);
+        assert_eq!(problems[0]["path"], ".godot-guard-baseline.json");
+        assert_eq!(problems[0]["level"], "error");
+        let gate = repo.run(&["gate", "--fast", "clean.gd"]);
+        assert_eq!(gate.status, 1, "{gate:?}");
+        assert!(
+            gate.stdout
+                .contains("Remove all cognitive-complexity baseline entries: 2 remain."),
+            "{gate:?}"
+        );
+        assert!(gate.stdout.contains("1 error, 0 warnings"), "{gate:?}");
+    }
+}

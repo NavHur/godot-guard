@@ -15,7 +15,7 @@ use pycompat::utils::find_gd_files_from_paths;
 use pycompat::yaml::{Value, value_repr};
 use rayon::prelude::*;
 
-use crate::config::{self, CONFIG_FILE_NAME, Config, ConfigError};
+use crate::config::{self, CONFIG_FILE_NAME, Config, ConfigError, Fallback};
 use crate::docopt::{self, Command};
 use crate::parse_error;
 use crate::problem::Printed;
@@ -27,13 +27,17 @@ pub const VERSION: &str = "gdlint 4.5.0";
 
 /// The config gdlint uses when run in `cwd`: the nearest `gdlintrc` or `.gdlintrc`, else the defaults.
 pub fn load_config(cwd: &Path) -> Result<Config, ConfigError> {
-    load_config_logged(cwd, &mut |_| {})
+    load_config_logged(cwd, &Fallback::defaults(), &mut |_| {})
 }
 
-fn load_config_logged(cwd: &Path, log: &mut dyn FnMut(String)) -> Result<Config, ConfigError> {
+fn load_config_logged(
+    cwd: &Path,
+    fallback: &Fallback,
+    log: &mut dyn FnMut(String),
+) -> Result<Config, ConfigError> {
     let Some(path) = config::find_config_file(cwd) else {
-        log_default_config(log);
-        return Ok(Config::defaults());
+        log_fallback(fallback, log);
+        return fallback.config();
     };
     let shown = path.display().to_string();
     log(format!("Config file found: '{shown}'"));
@@ -46,11 +50,14 @@ fn load_config_logged(cwd: &Path, log: &mut dyn FnMut(String)) -> Result<Config,
         .map_err(|e| ConfigError(format!("{shown}: {e}")))
 }
 
-fn log_default_config(log: &mut dyn FnMut(String)) {
-    log("No 'gdlintrc' nor '.gdlintrc' found. Using default config...".into());
+fn log_fallback(fallback: &Fallback, log: &mut dyn FnMut(String)) {
+    log(format!(
+        "No 'gdlintrc' nor '.gdlintrc' found. Using {}...",
+        fallback.name
+    ));
     log("Loaded config:".into());
-    for (key, value) in config::default_entries() {
-        log(format!("({}, {})", repr(key), value_repr(&value)));
+    for (key, value) in &fallback.entries {
+        log(format!("({}, {})", repr(key), value_repr(value)));
     }
 }
 
@@ -83,6 +90,19 @@ pub fn run(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> io::Result<i32> {
+    run_with_fallback(argv, cwd, parse, &Fallback::defaults(), out, err)
+}
+
+/// [`run`], linting with `fallback` where no `gdlintrc` or `.gdlintrc` is found. `-d` still dumps
+/// gdtoolkit's defaults.
+pub fn run_with_fallback(
+    argv: &[String],
+    cwd: &Path,
+    parse: &Parse,
+    fallback: &Fallback,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> io::Result<i32> {
     match docopt::parse(argv) {
         Command::Help => {
             writeln!(out, "{}", docopt::DOC)?;
@@ -97,20 +117,39 @@ pub fn run(
             Ok(1)
         }
         Command::Dump => dump_default_config(cwd, err),
-        Command::Lint { paths, verbose } => lint_paths(&paths, verbose, cwd, parse, out, err),
+        Command::Lint { paths, verbose } => lint_paths(
+            &paths,
+            verbose,
+            Roots {
+                scripts: cwd,
+                config: cwd,
+            },
+            parse,
+            fallback,
+            out,
+            err,
+        ),
     }
 }
 
+/// Config discovery can start outside a temporary snapshot of the scripts.
+pub struct Roots<'a> {
+    pub scripts: &'a Path,
+    pub config: &'a Path,
+}
+
 /// The lint command's work: load the config (logging it to `out` when `verbose`), lint each file, sum up.
-fn lint_paths(
+pub fn lint_paths(
     paths: &[String],
     verbose: bool,
-    cwd: &Path,
+    roots: Roots<'_>,
     parse: &Parse,
+    fallback: &Fallback,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> io::Result<i32> {
-    let config = match load_config_verbose(cwd, verbose, out)? {
+    let cwd = roots.scripts;
+    let config = match load_config_verbose(roots.config, fallback, verbose, out)? {
         Ok(config) => config,
         Err(error) => {
             writeln!(err, "gdlint: {error}")?;
@@ -156,6 +195,7 @@ fn worker_pool() -> rayon::ThreadPool {
 /// The config, logging to `out` as `--verbose` does; an error is a failure to write the log.
 fn load_config_verbose(
     cwd: &Path,
+    fallback: &Fallback,
     verbose: bool,
     out: &mut dyn Write,
 ) -> io::Result<Result<Config, ConfigError>> {
@@ -165,7 +205,7 @@ fn load_config_verbose(
             log_failure = writeln!(out, "INFO:root:{message}").err();
         }
     };
-    let config = load_config_logged(cwd, &mut log);
+    let config = load_config_logged(cwd, fallback, &mut log);
     match log_failure {
         Some(failure) => Err(failure),
         None => Ok(config),

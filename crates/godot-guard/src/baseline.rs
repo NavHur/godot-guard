@@ -150,7 +150,10 @@ fn in_scope(
 /// Compares measured items with their limits and the baseline.
 pub struct Judge<'a> {
     config: &'a Config,
+    /// The recorded values items may keep: the file's entries, or none when `baseline` is false.
     data: Data,
+    /// The file's entries when `baseline` is false, each one debt to remove; else none.
+    debt: Data,
     text: String,
 }
 
@@ -162,11 +165,36 @@ impl<'a> Judge<'a> {
         } else {
             String::new()
         };
+        let recorded = load(&path)?;
+        let (data, debt) = if config.baseline {
+            (recorded, Data::empty())
+        } else {
+            (Data::empty(), recorded)
+        };
         Ok(Judge {
             config,
-            data: load(&path)?,
+            data,
+            debt,
             text,
         })
+    }
+
+    /// With `baseline: false`, one problem per rule that still has entries, at its line in the file.
+    pub fn debt(&self) -> Vec<Problem> {
+        self.debt
+            .0
+            .iter()
+            .filter(|(_, keys)| !keys.is_empty())
+            .map(|(rule, keys)| {
+                let message = format!("Remove all {rule} baseline entries: {} remain.", keys.len());
+                Problem::new(
+                    BASELINE_NAME,
+                    entry_line(&self.text, rule.name()),
+                    message,
+                    *rule,
+                )
+            })
+            .collect()
     }
 
     pub fn item(&self, item: &Item) -> Vec<Problem> {

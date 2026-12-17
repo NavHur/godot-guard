@@ -85,12 +85,28 @@ fn invalid_staged_content_fails_with_a_clean_working_copy() {
 }
 
 #[test]
-fn lint_reads_the_tool_configs_copied_into_the_snapshot() {
+fn lint_uses_the_project_config_for_snapshot_scripts() {
     let shim = staged_content();
     shim.repo.write(".gdlintrc", "max-line-length: 10\n");
     shim.stage("a.gd", CLEAN, CLEAN);
     let run = shim.run(&["gate", "--fast", "--staged", "--jobs", "3"]);
     assert!(run.stdout.contains("(max-line-length)"), "{run:?}");
+}
+
+#[test]
+fn without_a_gdlintrc_the_snapshot_lints_under_the_fleet_policy() {
+    let shim = staged_content();
+    let unused_local = "extends Node\n\n\nfunc f() -> void:\n\tvar _unused := 1\n";
+    shim.stage("a.gd", unused_local, unused_local);
+    let temp = tempfile::tempdir().unwrap();
+    fs::write(temp.path().join(".gdlintrc"), "max-line-length: 10\n").unwrap();
+    let run = shim.repo.run_in(
+        &shim.repo.root,
+        &["gate", "--fast", "--staged", "--jobs", "3"],
+        &[("TMPDIR", temp.path().to_str().unwrap())],
+    );
+    assert_eq!(run.status, 0, "{run:?}");
+    assert!(run.stdout.contains("== lint passed"), "{run:?}");
 }
 
 #[test]
@@ -239,4 +255,26 @@ fn config_root_below_the_git_root() {
     );
     assert!(run.stdout.contains(", 1 file\n"), "{run:?}");
     assert!(!run.stdout.contains("other.gd"), "{run:?}");
+}
+
+#[test]
+fn baseline_only_commit_checks_forbidden_debt_in_the_index() {
+    let shim = Shim::new();
+    shim.init();
+    shim.repo.write(".godot-guard.yml", "baseline: false\n");
+    let baseline = ".godot-guard-baseline.json";
+    let debt = r#"{"interface-cap": {"wide.gd": 9}}"#;
+    shim.stage(baseline, debt, "{}");
+    let run = shim.run(&["gate", "--fast", "--staged"]);
+    assert_eq!(run.status, 1, "{run:?}");
+    assert!(
+        run.stdout
+            .contains("Remove all interface-cap baseline entries"),
+        "{run:?}"
+    );
+
+    shim.stage(baseline, "{}", debt);
+    let run = shim.run(&["gate", "--fast", "--staged"]);
+    assert_eq!(run.status, 0, "{run:?}");
+    assert_eq!(run.stdout, "godot-guard gate: no GDScript files selected\n");
 }

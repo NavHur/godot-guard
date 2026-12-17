@@ -64,6 +64,11 @@ Allowed deviations:
   (0.6.0) and `gate.test-commands` (0.7.0; 0.4.0 rejects the key). The
   config `init` writes is `crates/godot-guard/templates/godot-guard.yml`, so it
   can list such keys.
+- From 0.8.0, Rust adds `lint` and `baseline: false`. Python 0.4.0 rejects
+  both. With baselines disabled, remaining entries fail even for rules set
+  to warn or off. Without a `gdlintrc` or `.gdlintrc`, Rust's `gate` and
+  `lint` use the fleet policy. Standalone `gdlint` and the Python oracle
+  keep gdtoolkit defaults.
 - From 0.7.2, only Rust accepts `nested-ternary: error`. The default
   `warn` level and `off` remain equivalent to 0.4.0.
 - A stop (SIGINT or SIGTERM) sends SIGTERM to each child's session and
@@ -141,7 +146,7 @@ run inside it), to the tag's GitHub release.
   from (`Sources`: the working tree, or the index's snapshot) and builds a
   snapshot's Resource map, where 0.4.0 tells the two apart with
   `sources is config` and builds the map in `gate.py`'s `resource_map`.
-  Allowed deviation: a `Problem` carries no level. `check` gives each one
+  Allowed deviation: a `Problem` carries no level. `check` gives each ordinary problem
   its rule's level as it reports them and drops rules set to off, where
   0.4.0 sets a level on each problem as it is made and filters off rules in
   several places.

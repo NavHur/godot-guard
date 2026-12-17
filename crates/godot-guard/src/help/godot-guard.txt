@@ -1,10 +1,10 @@
 usage: godot-guard [-h] [--version]
-                   {check,baseline,format,run,gate,init,complexity} ...
+                   {check,baseline,format,run,gate,init,complexity,lint} ...
 
 Guardrails for Godot 4 projects.
 
 positional arguments:
-  {check,baseline,format,run,gate,init,complexity}
+  {check,baseline,format,run,gate,init,complexity,lint}
     check               run the rules against the baseline
     baseline            tighten the baseline, or --init it
     format              gdformat the files or the scanned paths
@@ -12,6 +12,7 @@ positional arguments:
     gate                the quality gate
     init                scaffold config, hooks, and CI
     complexity          print every function's complexity scores as JSON
+    lint                gdlint the files or the scanned paths
 
 optional arguments:
   -h, --help            show this help message and exit

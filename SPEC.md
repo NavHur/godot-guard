@@ -12,7 +12,7 @@ hexstead (`PedroNavHur/hexstead`) and wingmen (`PedroNavHur/heavenrest`).
 | Next.js guardrail | Godot equivalent | Owner |
 | --- | --- | --- |
 | oxfmt / `format:check` | `gdformat --check` | gdtoolkit |
-| oxlint core rules | `gdlint` with `.gdlintrc` | gdtoolkit |
+| oxlint core rules | `gdlint` with the project's `.gdlintrc`, else the fleet policy | gdtoolkit |
 | `tsc` strict, `no-unsafe-*` | GDScript analyzer warnings set to error in `project.godot`, loaded headless | Godot |
 | `strict: true` in tsconfig | `analyzer-config` (those warnings stay at error) | godot-guard |
 | `complexity` max 16, `cognitive-complexity` max 8 | `cognitive-complexity`, `cyclomatic-complexity` | godot-guard |
@@ -68,10 +68,11 @@ rules:                    # set a rule to off to disable it
   self-assign: error
   per-frame-allocation: warn  # advisory: warn or off
 relaxed-warnings: []      # analyzer warnings project.godot may keep below error
+baseline: true            # false: the baseline file grants nothing (0.8.0)
 boundaries: []            # see "boundary"
 gate:
   format: true            # gdformat --check <paths>
-  lint: true              # gdlint <paths>
+  lint: true              # gdlint <paths>, under the fleet policy without a gdlintrc (0.8.0)
   steps: []               # extra shell commands, run from the repo root, before Godot
   import: true            # godot --headless --editor --quit
   analyzer: true          # load every scanned script headless
@@ -123,6 +124,11 @@ Sorted keys, two-space indent, trailing newline, so diffs stay small.
   only to entries whose path is in the subset. A file rule's key is its whole
   path; a complexity key's path ends at its last `::`, so paths may contain
   `::`.
+- With `baseline: false` (0.8.0) the file grants no allowance: items are
+  judged as if it were empty, so no entry is stale or loose. Each rule that
+  still has entries is one problem on the baseline file, at the line of its
+  key, as an error in any scope even for warn or off. The message is `Remove all <rule> baseline
+  entries: N remain.` `godot-guard baseline` exits 1 without writing.
 
 ## CLI: `godot-guard`
 
@@ -179,6 +185,13 @@ Run from anywhere inside the repo; the root is the nearest directory holding
 - `godot-guard baseline [--init [--force]]`: as above.
 - `godot-guard format [FILE...]`: `gdformat` in write mode on the files or
   paths. For the pre-commit skill's format step.
+- `godot-guard lint [-v] [FILE...]` (0.8.0): `gdlint` on the selected files,
+  as the gate's lint step runs it. gdlint reads the nearest `gdlintrc` or
+  `.gdlintrc` above the root; without one it uses the fleet policy, gdlint's
+  defaults with `function-variable-name: _?[a-z][a-z0-9]*(_[a-z0-9]+)*` and
+  `excluded_directories` {.git, .godot, .venv}. A project's file replaces the
+  policy entirely. `-v` logs the config, naming the fleet policy when it is
+  used.
 - `godot-guard run -- ARGS...`: run Godot (resolved as below) with ARGS,
   stream output, and fail when Godot exits non-zero or prints a line
   containing `SCRIPT ERROR:` or starting with `ERROR:` or `WARNING:`. This is
@@ -194,8 +207,8 @@ Run from anywhere inside the repo; the root is the nearest directory holding
     scans and file arguments read a symlinked script through its link.
     The index's content of the selected scripts and the index's baseline (the
     working tree's baseline when the index has none) are exported to a
-    temporary copy of the root, with the gdlint and gdformat configs the tools
-    would find from the root. gdformat, gdlint, and the rules run there, and
+    temporary copy of the root with the project's gdformat config. gdlint
+    discovers its config from the original root. All three checks run on the copy and
     paths print repo-relative. The Resource exclusion's
     `extends`/`class_name` map follows the index: it reads the working tree's
     copy of every other script in the index below the root (`git ls-files
@@ -203,7 +216,9 @@ Run from anywhere inside the repo; the root is the nearest directory holding
     do not), then the exported content of the selected ones, whose paths and
     `class_name`s win. A script staged for deletion is left out, and so is
     one the map cannot read, such as a dangling symlink.
-    Nothing selected means nothing to do, exit 0.
+    With no scripts selected, exit 0 unless `baseline: false` requires
+    checking for debt. In that case, staged runs check the index baseline
+    and any recorded entries fail the gate.
   - full (default, pre-push and CI): the whole configured gate in this order,
     stopping at the first failure: format, lint, check, steps, import,
     analyzer, tests, test-commands, smoke. Godot steps go through `run`. Print

@@ -6,7 +6,7 @@ use std::path::Path;
 use crate::analyzer_config;
 use crate::baseline::{self, Judge};
 use crate::catalogue::Rule;
-use crate::config::{BASELINE_NAME, Config, Level};
+use crate::config::{BASELINE_NAME, CONFIG_NAME, Config, Level};
 use crate::error::Result;
 use crate::json::{self, Json};
 use crate::rules::{self, FileResult, Problem, Surfaces};
@@ -21,16 +21,18 @@ pub fn measure(
     surfaces: Option<Surfaces>,
     scripts: &Scripts,
 ) -> Result<Vec<FileResult>> {
+    if paths.is_empty() {
+        return Ok(Vec::new());
+    }
     let mut surfaces = surfaces.unwrap_or_else(|| Surfaces::new(scripts, &config.root, None));
     rules::analyze(config, paths, &mut surfaces, scripts)
 }
 
 fn problems_of(
-    config: &Config,
+    judge: &Judge,
     results: &[FileResult],
     subset: Option<&HashSet<String>>,
-) -> Result<Vec<Problem>> {
-    let judge = Judge::new(config)?;
+) -> Vec<Problem> {
     let mut problems = Vec::new();
     for result in results {
         problems.extend(result.problems.iter().cloned());
@@ -39,16 +41,16 @@ fn problems_of(
         }
     }
     problems.extend(judge.missing(results, subset));
-    Ok(problems)
+    problems
 }
 
-/// A problem at the level its rule's setting gives it.
+/// A problem with its reporting level.
 struct Reported {
     problem: Problem,
     level: Level,
 }
 
-/// The only place a problem gets its level: a rule set to off reports nothing.
+/// Apply rule levels to ordinary findings.
 fn at_levels(config: &Config, problems: Vec<Problem>) -> Vec<Reported> {
     problems
         .into_iter()
@@ -79,11 +81,16 @@ pub fn check(
     let subset: Option<HashSet<String>> =
         (!scope.is_full()).then(|| paths.iter().cloned().collect());
     let results = measure(config, paths, request.surfaces, scripts)?;
-    let mut found = problems_of(config, &results, subset.as_ref())?;
+    let judge = Judge::new(config)?;
+    let mut found = problems_of(&judge, &results, subset.as_ref());
     if scope.is_full() {
         found.extend(analyzer_config::problems(config)?);
     }
     let mut problems = at_levels(config, found);
+    problems.extend(judge.debt().into_iter().map(|problem| Reported {
+        problem,
+        level: Level::Error,
+    }));
     problems.sort_by(|a, b| {
         let (a, b) = (&a.problem, &b.problem);
         (&a.path, a.line, a.rule).cmp(&(&b.path, b.line, b.rule))
@@ -190,6 +197,13 @@ pub fn update_baseline(
     mode: BaselineMode,
     scripts: &Scripts,
 ) -> Result<(i32, String)> {
+    if !config.baseline {
+        let message = format!(
+            "{CONFIG_NAME} sets baseline: false, so godot-guard baseline records nothing; \
+             fix the items over their limits and delete {BASELINE_NAME}\n"
+        );
+        return Ok((1, message));
+    }
     let path = config.baseline_path();
     match (mode, path.exists()) {
         (BaselineMode::Create, true) => {

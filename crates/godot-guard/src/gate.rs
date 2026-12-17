@@ -17,26 +17,14 @@ use crate::tools::{self, Echo, Env, Scratch, run_godot, run_process};
 
 pub const ANALYZER: &str = include_str!("../../../src/godot_guard/data/analyze_scripts.gd");
 
-/// `gdformat --check` or `gdlint` over `files`, run as 0.4.0 runs the commands, in the sources' root.
-fn gdtool(
-    tool: Tool,
-    args: &[&str],
-    files: &[String],
-    root: &Path,
-    echo: Option<Echo>,
-) -> Result<i32> {
+fn format_files(files: &[String], root: &Path, echo: Option<Echo>) -> Result<i32> {
     if files.is_empty() {
         return Ok(0);
     }
-    let argv: Vec<String> = args
-        .iter()
-        .map(|arg| arg.to_string())
-        .chain(files.iter().cloned())
-        .collect();
-    tool(&argv, root, echo)
+    let mut args = vec!["--check".to_owned()];
+    args.extend(toolkit::path_args(files));
+    toolkit::gdformat(&args, root, echo)
 }
-
-type Tool = fn(&[String], &Path, Option<Echo>) -> Result<i32>;
 
 pub fn res_path(path: &str) -> String {
     if path == "." {
@@ -128,14 +116,14 @@ fn fast_steps<'a>(plan: &'a Plan<'a>) -> Vec<Step<'a>> {
         steps.push(Step::new(
             "format",
             Phase::Prepare,
-            Box::new(move |echo, _| gdtool(toolkit::gdformat, &["--check"], files, root, echo)),
+            Box::new(move |echo, _| format_files(files, root, echo)),
         ));
     }
     if gate.lint {
         steps.push(Step::new(
             "lint",
             Phase::Prepare,
-            Box::new(move |echo, _| gdtool(toolkit::gdlint, &[], files, root, echo)),
+            Box::new(move |echo, _| toolkit::gdlint(files, false, root, &plan.config.root, echo)),
         ));
     }
     steps.push(Step::new(
@@ -218,10 +206,25 @@ fn write_analyzer() -> Result<(Scratch, PathBuf)> {
     Ok((temp, path))
 }
 
+fn empty_fast_gate(config: &Config, scope: &Scope) -> Result<i32> {
+    if !config.baseline {
+        let request = Request {
+            surfaces: None,
+            as_json: false,
+        };
+        let (status, text) = check::check(config, scope, request, &Scripts::new())?;
+        if status != 0 {
+            tools::write_stdout(&text)?;
+            return Ok(status);
+        }
+    }
+    tools::write_stdout("godot-guard gate: no GDScript files selected\n")?;
+    Ok(0)
+}
+
 fn run_gate(config: &Config, scope: &Scope, depth: Depth, sources: &Sources) -> Result<i32> {
     if !scope.is_full() && scope.scripts.is_empty() && depth == Depth::Fast {
-        tools::write_stdout("godot-guard gate: no GDScript files selected\n")?;
-        return Ok(0);
+        return empty_fast_gate(sources.config(), scope);
     }
     let jobs = worker_count(config.gate.jobs)?;
     let written = (depth == Depth::Full && config.gate.analyzer)
@@ -261,7 +264,7 @@ fn gate_staged(config: &Config, depth: Depth, scope: &Scope) -> Result<i32> {
     if !links.is_empty() {
         return Ok(1);
     }
-    if scope.scripts.is_empty() {
+    if scope.scripts.is_empty() && config.baseline {
         return run_gate(config, scope, depth, &Sources::working_tree(config));
     }
     let sources = Sources::snapshot(config, &scope.scripts)?;
