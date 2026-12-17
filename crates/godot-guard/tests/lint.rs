@@ -1,0 +1,70 @@
+//! `godot-guard lint` and the gate's lint step: the fleet policy where the project has no gdlint config,
+//! the project's own `.gdlintrc` where it has one.
+
+mod common;
+
+use common::Repo;
+
+/// A function whose local is unused, which a leading `_` marks.
+const UNUSED_LOCAL: &str = "extends Node\n\n\nfunc f() -> void:\n\tvar _unused := 1\n";
+/// A script that fails gdlint's defaults, in a directory the fleet policy skips.
+const VENV_SCRIPT: (&str, &str) = (".venv/lib/bad.gd", "var BadName = 1\n");
+
+fn project() -> Repo {
+    Repo::new(&[("scripts/a.gd", UNUSED_LOCAL), VENV_SCRIPT], None)
+}
+
+#[test]
+fn without_a_gdlintrc_lint_uses_the_fleet_policy() {
+    let repo = project();
+    let run = repo.run(&["lint", "-v"]);
+    assert_eq!(run.status, 0, "{run:?}");
+    assert!(
+        run.stdout
+            .contains("No 'gdlintrc' nor '.gdlintrc' found. Using godot-guard's fleet policy..."),
+        "{run:?}"
+    );
+    assert!(
+        run.stdout
+            .contains("('function-variable-name', '_?[a-z][a-z0-9]*(_[a-z0-9]+)*')"),
+        "{run:?}"
+    );
+    assert!(run.stdout.contains("Success: no problems found"), "{run:?}");
+    assert!(!run.stderr.contains("bad.gd"), "{run:?}");
+}
+
+#[test]
+fn without_a_gdlintrc_the_gate_lints_under_the_fleet_policy() {
+    let run = project().run(&["gate", "--fast"]);
+    assert_eq!(run.status, 0, "{run:?}");
+    assert!(!run.stdout.contains("bad.gd"), "{run:?}");
+}
+
+#[test]
+fn a_repo_gdlintrc_replaces_the_fleet_policy() {
+    let repo = project();
+    repo.write(".gdlintrc", "max-line-length: 100\n");
+    let lint = repo.run(&["lint"]);
+    assert_eq!(lint.status, 1, "{lint:?}");
+    assert!(
+        lint.stderr
+            .contains("scripts/a.gd:5: Error: Function-scope variable name \"_unused\""),
+        "{lint:?}"
+    );
+    let gate = repo.run(&["gate", "--fast"]);
+    assert_eq!(gate.status, 1, "{gate:?}");
+    assert!(gate.stdout.contains("== lint failed"), "{gate:?}");
+    assert!(gate.stderr.contains("(function-variable-name)"), "{gate:?}");
+}
+
+#[test]
+fn lint_selects_scripts_as_format_does() {
+    let repo = project();
+    let run = repo.run(&["lint", &repo.path(VENV_SCRIPT.0)]);
+    assert_eq!(run.status, 0, "{run:?}");
+    assert!(
+        run.stdout
+            .contains("godot-guard lint: no GDScript files selected"),
+        "{run:?}"
+    );
+}

@@ -1,0 +1,9 @@
+usage: godot-guard lint [-h] [-v] [files ...]
+
+positional arguments:
+  files
+
+optional arguments:
+  -h, --help     show this help message and exit
+  -v, --verbose  log the gdlint config in use: the project's gdlintrc or
+                 .gdlintrc, else the fleet policy

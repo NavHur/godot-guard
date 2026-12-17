@@ -15,22 +15,22 @@ use serde_json::Value;
 const ARGV: &str = include_str!("data/argv.jsonl");
 const BOOLEANS: [&str; 5] = ["json", "init", "force", "fast", "staged"];
 
-/// A recorded 0.4.0 text with `complexity` added to the command list, the usage wrapped as argparse wraps
-/// the longer line.
-fn with_complexity(text: &str) -> String {
+/// A recorded 0.4.0 text with `complexity` and `lint` added to the command list, the usage wrapped as
+/// argparse wraps the longer line.
+fn with_added_commands(text: &str) -> String {
     text.replace(
         "usage: godot-guard [-h] [--version] {check,baseline,format,run,gate,init} ...",
-        "usage: godot-guard [-h] [--version]\n                   {check,baseline,format,run,gate,init,complexity} ...",
+        "usage: godot-guard [-h] [--version]\n                   {check,baseline,format,run,gate,init,complexity,lint} ...",
     )
     .replace(
         "  {check,baseline,format,run,gate,init}\n",
-        "  {check,baseline,format,run,gate,init,complexity}\n",
+        "  {check,baseline,format,run,gate,init,complexity,lint}\n",
     )
     .replace(
         "    init                scaffold config, hooks, and CI\n",
-        "    init                scaffold config, hooks, and CI\n    complexity          print every function's complexity scores as JSON\n",
+        "    init                scaffold config, hooks, and CI\n    complexity          print every function's complexity scores as JSON\n    lint                gdlint the files or the scanned paths\n",
     )
-    .replace("'gate', 'init')", "'gate', 'init', 'complexity')")
+    .replace("'gate', 'init')", "'gate', 'init', 'complexity', 'lint')")
 }
 
 fn parse(argv: &[&str]) -> godot_guard::argparse::Namespace {
@@ -87,9 +87,9 @@ fn every_recorded_argument_list_parses_as_0_4_0_parses_it() {
                     stderr,
                 }),
             ) => {
-                let out = with_complexity(case["out"].as_str().unwrap())
+                let out = with_added_commands(case["out"].as_str().unwrap())
                     .replace("godot-guard 0.4.0", VERSION);
-                let err = with_complexity(case["err"].as_str().unwrap());
+                let err = with_added_commands(case["err"].as_str().unwrap());
                 case["exit"] == status && out == stdout && err == stderr
             }
             (Value::Null, Ok(_)) | (_, Err(_)) => false,

@@ -1,4 +1,4 @@
-//! Command line: godot-guard check | baseline | format | run | gate | init | complexity.
+//! Command line: godot-guard check | baseline | format | run | gate | init | complexity | lint.
 //!
 //! Help texts are 0.4.0's at 80 columns; argparse rewraps them to the terminal's width, this does not.
 
@@ -115,9 +115,16 @@ pub fn build_parser() -> Parser {
     );
     complexity.options.push(flag(&["--json"], "json"));
     complexity.positional = Some(("files", Nargs::Star));
+    let mut lint = command(
+        "godot-guard lint",
+        "usage: godot-guard lint [-h] [-v] [files ...]",
+        include_str!("help/lint.txt"),
+    );
+    lint.options.push(flag(&["-v", "--verbose"], "verbose"));
+    lint.positional = Some(("files", Nargs::Star));
     Parser {
         prog: "godot-guard",
-        usage: "usage: godot-guard [-h] [--version]\n                   {check,baseline,format,run,gate,init,complexity} ...",
+        usage: "usage: godot-guard [-h] [--version]\n                   {check,baseline,format,run,gate,init,complexity,lint} ...",
         help: include_str!("help/godot-guard.txt"),
         options: vec![
             HELP_OPTION,
@@ -136,6 +143,7 @@ pub fn build_parser() -> Parser {
             ("gate", gate),
             ("init", init),
             ("complexity", complexity),
+            ("lint", lint),
         ],
     }
 }
@@ -170,6 +178,18 @@ fn format_files(config: &Config, files: &[String]) -> Result<i32> {
         return Ok(0);
     }
     toolkit::gdformat(&paths, &config.root, None)
+}
+
+/// gdlint over the selected scripts, as the gate's lint step runs it; `-v` logs the config it uses.
+fn lint_files(config: &Config, files: &[String], verbose: bool) -> Result<i32> {
+    let paths = scope(config, Selection::Files(files))?.scripts;
+    if paths.is_empty() {
+        println!("godot-guard lint: no GDScript files selected");
+        return Ok(0);
+    }
+    let verbose = verbose.then(|| "-v".to_owned());
+    let args: Vec<String> = verbose.into_iter().chain(paths).collect();
+    toolkit::gdlint(&args, &config.root, None)
 }
 
 fn run_gate(args: &Namespace) -> Result<i32> {
@@ -243,6 +263,10 @@ fn run_command(args: &Namespace) -> Result<i32> {
             (scaffold::init(&root)?, String::new())
         }
         "format" => (format_files(&load()?, &args.positionals)?, String::new()),
+        "lint" => {
+            let status = lint_files(&load()?, &args.positionals, args.flag("verbose"))?;
+            (status, String::new())
+        }
         "run" => {
             let godot_args = match args.positionals.split_first() {
                 Some((first, rest)) if first == "--" => rest,
