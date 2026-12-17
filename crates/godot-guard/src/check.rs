@@ -21,6 +21,9 @@ pub fn measure(
     surfaces: Option<Surfaces>,
     scripts: &Scripts,
 ) -> Result<Vec<FileResult>> {
+    if paths.is_empty() {
+        return Ok(Vec::new());
+    }
     let mut surfaces = surfaces.unwrap_or_else(|| Surfaces::new(scripts, &config.root, None));
     rules::analyze(config, paths, &mut surfaces, scripts)
 }
