@@ -88,5 +88,6 @@ fn dash_leading_scripts_are_paths_even_when_they_look_like_help() {
         }
     }
     let run = repo.run(&["format"]);
-    assert!(!run.stderr.contains("not recognized"), "{run:?}");
+    assert_eq!(run.status, 0, "{run:?}");
+    assert!(run.stdout.contains("3 files left unchanged"), "{run:?}");
 }

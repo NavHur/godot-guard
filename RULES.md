@@ -7,8 +7,8 @@ needed; a file that fails to parse is one `parse-error` error (gdlint reports
 the details).
 
 A baselined rule's items over the limit pass at or below their recorded
-values. With `baseline: false` nothing is recorded for them, and entries
-left in the baseline file are one error on that file, even when the rule is
+values. With `baseline: false` nothing is recorded for them, and each rule with entries
+left in the baseline file is one error on that file, even when the rule is
 set to warn or off ([SPEC.md](SPEC.md), "Ratchet baseline").
 
 - **cognitive-complexity / cyclomatic-complexity**: per function, scored as in
