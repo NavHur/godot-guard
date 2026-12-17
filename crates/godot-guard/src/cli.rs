@@ -187,9 +187,7 @@ fn lint_files(config: &Config, files: &[String], verbose: bool) -> Result<i32> {
         println!("godot-guard lint: no GDScript files selected");
         return Ok(0);
     }
-    let verbose = verbose.then(|| "-v".to_owned());
-    let args: Vec<String> = verbose.into_iter().chain(paths).collect();
-    toolkit::gdlint(&args, &config.root, None)
+    toolkit::gdlint(&paths, verbose, &config.root, &config.root, None)
 }
 
 fn run_gate(args: &Namespace) -> Result<i32> {

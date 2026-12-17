@@ -68,3 +68,23 @@ fn lint_selects_scripts_as_format_does() {
         "{run:?}"
     );
 }
+
+#[test]
+fn dash_leading_scripts_are_paths_even_when_they_look_like_help() {
+    let repo = Repo::new(
+        &[
+            ("-h.gd", "var BadName = 1\n"),
+            ("a.gd", "var BadName = 1\n"),
+            ("-clean.gd", "extends Node\n"),
+        ],
+        None,
+    );
+    assert_eq!(repo.run(&["lint", "./-clean.gd"]).status, 0);
+    for args in [&["lint"][..], &["gate", "--fast"]] {
+        let run = repo.run(args);
+        assert_eq!(run.status, 1, "{run:?}");
+        for path in ["-h.gd", "a.gd"] {
+            assert!(run.stderr.contains(&format!("{path}:1: Error:")), "{run:?}");
+        }
+    }
+}

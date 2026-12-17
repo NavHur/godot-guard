@@ -325,3 +325,31 @@ fn baseline_must_be_true_or_false() {
         "{run:?}"
     );
 }
+
+#[test]
+fn forbidden_debt_alone_fails_a_clean_subset_even_for_warn_and_off() {
+    for level in ["error", "warn", "off"] {
+        let busy = forbidden_debt();
+        let repo = &busy.repo;
+        repo.write("clean.gd", "extends Node\n");
+        repo.write(
+            ".godot-guard.yml",
+            &format!("baseline: false\nrules:\n  cognitive-complexity: {level}\n"),
+        );
+        let run = repo.run(&["check", "--json", "clean.gd"]);
+        assert_eq!(run.status, 1, "{run:?}");
+        let report: serde_json::Value = serde_json::from_str(&run.stdout).unwrap();
+        let problems = report["problems"].as_array().unwrap();
+        assert_eq!(problems.len(), 1);
+        assert_eq!(problems[0]["path"], ".godot-guard-baseline.json");
+        assert_eq!(problems[0]["level"], "error");
+        let gate = repo.run(&["gate", "--fast", "clean.gd"]);
+        assert_eq!(gate.status, 1, "{gate:?}");
+        assert!(
+            gate.stdout
+                .contains("Remove all cognitive-complexity baseline entries: 2 remain."),
+            "{gate:?}"
+        );
+        assert!(gate.stdout.contains("1 error, 0 warnings"), "{gate:?}");
+    }
+}

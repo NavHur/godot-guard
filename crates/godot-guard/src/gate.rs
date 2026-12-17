@@ -17,26 +17,20 @@ use crate::tools::{self, Echo, Env, Scratch, run_godot, run_process};
 
 pub const ANALYZER: &str = include_str!("../../../src/godot_guard/data/analyze_scripts.gd");
 
-/// `gdformat --check` or `gdlint` over `files`, run as 0.4.0 runs the commands, in the sources' root.
-fn gdtool(
-    tool: Tool,
-    args: &[&str],
-    files: &[String],
-    root: &Path,
-    echo: Option<Echo>,
-) -> Result<i32> {
+fn format_files(files: &[String], root: &Path, echo: Option<Echo>) -> Result<i32> {
     if files.is_empty() {
         return Ok(0);
     }
-    let argv: Vec<String> = args
-        .iter()
-        .map(|arg| arg.to_string())
-        .chain(files.iter().cloned())
-        .collect();
-    tool(&argv, root, echo)
+    let mut args = vec!["--check".to_owned()];
+    args.extend(files.iter().map(|path| {
+        if path.starts_with('-') {
+            format!("./{path}")
+        } else {
+            path.clone()
+        }
+    }));
+    toolkit::gdformat(&args, root, echo)
 }
-
-type Tool = fn(&[String], &Path, Option<Echo>) -> Result<i32>;
 
 pub fn res_path(path: &str) -> String {
     if path == "." {
@@ -128,14 +122,14 @@ fn fast_steps<'a>(plan: &'a Plan<'a>) -> Vec<Step<'a>> {
         steps.push(Step::new(
             "format",
             Phase::Prepare,
-            Box::new(move |echo, _| gdtool(toolkit::gdformat, &["--check"], files, root, echo)),
+            Box::new(move |echo, _| format_files(files, root, echo)),
         ));
     }
     if gate.lint {
         steps.push(Step::new(
             "lint",
             Phase::Prepare,
-            Box::new(move |echo, _| gdtool(toolkit::gdlint, &[], files, root, echo)),
+            Box::new(move |echo, _| toolkit::gdlint(files, false, root, &plan.config.root, echo)),
         ));
     }
     steps.push(Step::new(

@@ -24,15 +24,19 @@ const FLEET_EXCLUDED_DIRECTORIES: [&str; 3] = [".git", ".godot", ".venv"];
 /// the fleet's local variable names and excluded directories.
 pub fn fleet_policy() -> Fallback {
     let mut entries = gdlint::config::default_entries();
-    for (key, value) in &mut entries {
-        match *key {
-            "function-variable-name" => *value = Value::Str(FLEET_LOCAL_NAME.to_owned()),
-            "excluded_directories" => {
-                let names = FLEET_EXCLUDED_DIRECTORIES.map(|name| Value::Str(name.to_owned()));
-                *value = Value::Set(names.to_vec());
-            }
-            _ => {}
-        }
+    let names = FLEET_EXCLUDED_DIRECTORIES.map(|name| Value::Str(name.to_owned()));
+    for (key, replacement) in [
+        (
+            "function-variable-name",
+            Value::Str(FLEET_LOCAL_NAME.to_owned()),
+        ),
+        ("excluded_directories", Value::Set(names.to_vec())),
+    ] {
+        let (_, value) = entries
+            .iter_mut()
+            .find(|(name, _)| *name == key)
+            .unwrap_or_else(|| panic!("missing gdlint default {key}"));
+        *value = replacement;
     }
     Fallback {
         name: "godot-guard's fleet policy",
@@ -86,11 +90,28 @@ fn streams(
     result
 }
 
-/// `gdlint ARGS` in `root`, under the fleet policy where gdlint finds no config file.
-pub fn gdlint(args: &[String], root: &Path, echo: Option<Echo>) -> Result<i32> {
+/// Lint selected scripts with the working project's configuration.
+pub fn gdlint(
+    paths: &[String],
+    verbose: bool,
+    scripts: &Path,
+    config: &Path,
+    echo: Option<Echo>,
+) -> Result<i32> {
+    if paths.is_empty() {
+        return Ok(0);
+    }
     let fallback = fleet_policy();
     streams(echo, |out, err| {
-        gdlint::cli::run_with_fallback(args, root, &gdscript::parse, &fallback, out, err)
+        gdlint::cli::lint_paths(
+            paths,
+            verbose,
+            gdlint::cli::Roots { scripts, config },
+            &gdscript::parse,
+            &fallback,
+            out,
+            err,
+        )
     })
     .map_err(|e| Failure::crash("writing gdlint's output", e))
 }

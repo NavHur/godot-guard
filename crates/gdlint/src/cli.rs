@@ -117,23 +117,39 @@ pub fn run_with_fallback(
             Ok(1)
         }
         Command::Dump => dump_default_config(cwd, err),
-        Command::Lint { paths, verbose } => {
-            lint_paths(&paths, verbose, cwd, parse, fallback, out, err)
-        }
+        Command::Lint { paths, verbose } => lint_paths(
+            &paths,
+            verbose,
+            Roots {
+                scripts: cwd,
+                config: cwd,
+            },
+            parse,
+            fallback,
+            out,
+            err,
+        ),
     }
 }
 
+/// Config discovery can start outside a temporary snapshot of the scripts.
+pub struct Roots<'a> {
+    pub scripts: &'a Path,
+    pub config: &'a Path,
+}
+
 /// The lint command's work: load the config (logging it to `out` when `verbose`), lint each file, sum up.
-fn lint_paths(
+pub fn lint_paths(
     paths: &[String],
     verbose: bool,
-    cwd: &Path,
+    roots: Roots<'_>,
     parse: &Parse,
     fallback: &Fallback,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> io::Result<i32> {
-    let config = match load_config_verbose(cwd, fallback, verbose, out)? {
+    let cwd = roots.scripts;
+    let config = match load_config_verbose(roots.config, fallback, verbose, out)? {
         Ok(config) => config,
         Err(error) => {
             writeln!(err, "gdlint: {error}")?;

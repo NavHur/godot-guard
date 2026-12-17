@@ -11,9 +11,6 @@ use crate::scripts::Scripts;
 use crate::selection::is_script;
 use crate::tools::{Scratch, git};
 
-/// Each tool takes the first of its names found from the working directory upward.
-const TOOL_CONFIGS: [[&str; 2]; 2] = [["gdlintrc", ".gdlintrc"], ["gdformatrc", ".gdformatrc"]];
-
 /// The sources of a gate over `project`; a snapshot's copy lives as long as its `Sources`.
 pub struct Sources<'a>(Kind<'a>);
 
@@ -34,7 +31,7 @@ impl<'a> Sources<'a> {
         Sources(Kind::WorkingTree(project))
     }
 
-    /// A temporary copy of the index's `chosen` scripts and baseline, plus the tool configs.
+    /// A temporary copy of the index's `chosen` scripts and baseline, plus the gdformat config.
     ///
     /// The baseline falls back to the working tree's when the index has none.
     pub fn snapshot(project: &'a Config, chosen: &[String]) -> Result<Sources<'a>> {
@@ -92,14 +89,10 @@ fn nearest(start: &Path, names: &[&str]) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-/// Copy the gdlint and gdformat configs the tools would find from `source` into `target`. Without a gdlint
-/// config, gdlint in the copy finds none either and uses the fleet policy, as in the working tree.
-fn copy_tool_configs(source: &Path, target: &Path) -> Result<()> {
-    for names in TOOL_CONFIGS {
-        if let Some(found) = nearest(source, &names) {
-            let to = target.join(found.file_name().expect("a config file"));
-            fs::copy(&found, &to).map_err(|e| Failure::crash(found.display(), e))?;
-        }
+fn copy_format_config(source: &Path, target: &Path) -> Result<()> {
+    if let Some(found) = nearest(source, &["gdformatrc", ".gdformatrc"]) {
+        let to = target.join(found.file_name().expect("a config file"));
+        fs::copy(&found, &to).map_err(|e| Failure::crash(found.display(), e))?;
     }
     Ok(())
 }
@@ -134,7 +127,7 @@ fn export(config: &Config, chosen: &[String]) -> Result<(Scratch, PathBuf)> {
         Some(&listed.join("\0")),
     )?;
     fs::create_dir_all(&root).map_err(|e| Failure::crash(root.display(), e))?;
-    copy_tool_configs(&config.root, &root)?;
+    copy_format_config(&config.root, &root)?;
     let baseline = config.baseline_path();
     if !tracked.contains(&BASELINE_NAME) && baseline.is_file() {
         fs::copy(&baseline, root.join(BASELINE_NAME))

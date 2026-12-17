@@ -85,7 +85,7 @@ fn invalid_staged_content_fails_with_a_clean_working_copy() {
 }
 
 #[test]
-fn lint_reads_the_tool_configs_copied_into_the_snapshot() {
+fn lint_uses_the_project_config_for_snapshot_scripts() {
     let shim = staged_content();
     shim.repo.write(".gdlintrc", "max-line-length: 10\n");
     shim.stage("a.gd", CLEAN, CLEAN);
@@ -98,7 +98,13 @@ fn without_a_gdlintrc_the_snapshot_lints_under_the_fleet_policy() {
     let shim = staged_content();
     let unused_local = "extends Node\n\n\nfunc f() -> void:\n\tvar _unused := 1\n";
     shim.stage("a.gd", unused_local, unused_local);
-    let run = shim.run(&["gate", "--fast", "--staged", "--jobs", "3"]);
+    let temp = tempfile::tempdir().unwrap();
+    fs::write(temp.path().join(".gdlintrc"), "max-line-length: 10\n").unwrap();
+    let run = shim.repo.run_in(
+        &shim.repo.root,
+        &["gate", "--fast", "--staged", "--jobs", "3"],
+        &[("TMPDIR", temp.path().to_str().unwrap())],
+    );
     assert_eq!(run.status, 0, "{run:?}");
     assert!(run.stdout.contains("== lint passed"), "{run:?}");
 }

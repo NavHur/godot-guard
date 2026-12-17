@@ -26,11 +26,10 @@ pub fn measure(
 }
 
 fn problems_of(
-    config: &Config,
+    judge: &Judge,
     results: &[FileResult],
     subset: Option<&HashSet<String>>,
-) -> Result<Vec<Problem>> {
-    let judge = Judge::new(config)?;
+) -> Vec<Problem> {
     let mut problems = Vec::new();
     for result in results {
         problems.extend(result.problems.iter().cloned());
@@ -39,17 +38,16 @@ fn problems_of(
         }
     }
     problems.extend(judge.missing(results, subset));
-    problems.extend(judge.debt());
-    Ok(problems)
+    problems
 }
 
-/// A problem at the level its rule's setting gives it.
+/// A problem with its reporting level.
 struct Reported {
     problem: Problem,
     level: Level,
 }
 
-/// The only place a problem gets its level: a rule set to off reports nothing.
+/// Apply rule levels to ordinary findings.
 fn at_levels(config: &Config, problems: Vec<Problem>) -> Vec<Reported> {
     problems
         .into_iter()
@@ -80,11 +78,16 @@ pub fn check(
     let subset: Option<HashSet<String>> =
         (!scope.is_full()).then(|| paths.iter().cloned().collect());
     let results = measure(config, paths, request.surfaces, scripts)?;
-    let mut found = problems_of(config, &results, subset.as_ref())?;
+    let judge = Judge::new(config)?;
+    let mut found = problems_of(&judge, &results, subset.as_ref());
     if scope.is_full() {
         found.extend(analyzer_config::problems(config)?);
     }
     let mut problems = at_levels(config, found);
+    problems.extend(judge.debt().into_iter().map(|problem| Reported {
+        problem,
+        level: Level::Error,
+    }));
     problems.sort_by(|a, b| {
         let (a, b) = (&a.problem, &b.problem);
         (&a.path, a.line, a.rule).cmp(&(&b.path, b.line, b.rule))

@@ -127,6 +127,13 @@ fn normalize(path: &str) -> String {
     }
 }
 
+fn baseline_setting(setting: &Value) -> Result<bool> {
+    match setting {
+        Value::Bool(setting) => Ok(*setting),
+        _ => Err(fail("baseline must be true or false")),
+    }
+}
+
 pub fn apply(config: &mut Config, data: Option<Value>) -> Result<()> {
     let data = match data {
         None => Vec::new(),
@@ -165,10 +172,7 @@ pub fn apply(config: &mut Config, data: Option<Value>) -> Result<()> {
     set_given(
         &mut config.baseline,
         given(&data, "baseline"),
-        |setting| match setting {
-            Value::Bool(setting) => Ok(*setting),
-            _ => Err(fail("baseline must be true or false")),
-        },
+        baseline_setting,
     )?;
     validate_limits(config, &limits)?;
     validate_rules(config, &rules)?;

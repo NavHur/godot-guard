@@ -241,8 +241,8 @@ adopts godot-guard; it may only shrink.
 A project that has paid off its debt sets `baseline: false`. The baseline file
 then grants nothing: every item over a limit fails as if it had no entry, and
 each rule that still has entries fails `check` and the gate once, on its line
-in the file, with `Remove all <rule> baseline entries: N remain.` at that
-rule's level. `godot-guard baseline` refuses to run. Delete the file, or leave
+in the file, with `Remove all <rule> baseline entries: N remain.` even when the
+rule is set to warn or off. `godot-guard baseline` refuses to run. Delete the file, or leave
 it with every rule empty.
 
 Keys are the repo-relative path for file rules (`long-comment`,

@@ -127,7 +127,7 @@ Sorted keys, two-space indent, trailing newline, so diffs stay small.
 - With `baseline: false` (0.8.0) the file grants no allowance: items are
   judged as if it were empty, so no entry is stale or loose. Each rule that
   still has entries is one problem on the baseline file, at the line of its
-  key, at that rule's level, in any scope: `Remove all <rule> baseline
+  key, as an error in any scope even for warn or off. The message is `Remove all <rule> baseline
   entries: N remain.` `godot-guard baseline` exits 1 without writing.
 
 ## CLI: `godot-guard`
@@ -207,8 +207,8 @@ Run from anywhere inside the repo; the root is the nearest directory holding
     scans and file arguments read a symlinked script through its link.
     The index's content of the selected scripts and the index's baseline (the
     working tree's baseline when the index has none) are exported to a
-    temporary copy of the root, with the gdlint and gdformat configs the tools
-    would find from the root. gdformat, gdlint, and the rules run there, and
+    temporary copy of the root with the project's gdformat config. gdlint
+    discovers its config from the original root. All three checks run on the copy and
     paths print repo-relative. The Resource exclusion's
     `extends`/`class_name` map follows the index: it reads the working tree's
     copy of every other script in the index below the root (`git ls-files
