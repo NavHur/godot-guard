@@ -8,7 +8,7 @@ tsc, Husky, and CI, with a ratchet baseline so existing code can adopt them.
 | Next.js guardrail | Godot equivalent | Owner |
 | --- | --- | --- |
 | oxfmt / `format:check` | `gdformat --check` | gdtoolkit |
-| oxlint core rules | `gdlint` with `.gdlintrc` | gdtoolkit |
+| oxlint core rules | `gdlint` with the project's `.gdlintrc`, else the fleet policy | gdtoolkit |
 | `tsc` strict, `no-unsafe-*` | analyzer warnings set to error in `project.godot`, every script loaded headless | Godot |
 | `strict: true` in tsconfig | `analyzer-config`: `project.godot` keeps those warnings at error | godot-guard |
 | `complexity` 16, `cognitive-complexity` 8 | `cyclomatic-complexity`, `cognitive-complexity` | godot-guard |
@@ -55,6 +55,7 @@ godot-guard check [FILE...]         # the rules, against the baseline
 godot-guard check --json [FILE...]  # the same verdict as one JSON object, for tools
 godot-guard baseline [--init [--force]]
 godot-guard format [FILE...]        # gdformat in write mode
+godot-guard lint [-v] [FILE...]     # gdlint, as the gate runs it; -v logs its config
 godot-guard run -- ARGS...          # Godot; fails on ERROR:, WARNING:, SCRIPT ERROR: lines
 godot-guard gate [--fast] [--staged | FILE...] [--jobs N|auto]
 godot-guard complexity --json FILE...  # every function's scores, for pedro-best-practices
@@ -87,6 +88,24 @@ smoke, for checks that need the imported project, such as a script that calls
 `godot-guard run -- --headless ...`. `gate --fast` skips both.
 
 Output lines are `path:line: message (rule)`.
+
+### gdlint policy
+
+`lint` and the gate's lint step read the nearest `gdlintrc` or `.gdlintrc`,
+searching upward from the root, as gdlint does. A project without one is linted
+under the built-in fleet policy: gdlint's defaults, except
+
+```yaml
+function-variable-name: _?[a-z][a-z0-9]*(_[a-z0-9]+)*  # a leading _ marks an unused local
+excluded_directories: !!set {.git: null, .godot: null, .venv: null}
+```
+
+A project's own `.gdlintrc` replaces the policy entirely: keys it leaves out
+take gdlint's defaults, not the policy's. `godot-guard lint -v` names the
+config it used. `gate --staged` copies the project's `.gdlintrc` into its
+snapshot, and without one lints the snapshot under the fleet policy too. The
+standalone `gdlint` binary built from this repository keeps gdtoolkit's
+defaults.
 
 ### Parallel gate
 
@@ -185,6 +204,7 @@ rules:          # error, warn, or off
   self-assign: error
   per-frame-allocation: warn  # advisory: warn or off
 relaxed-warnings: []  # analyzer warnings project.godot may keep below error
+baseline: true        # false: the baseline grants nothing; see Baseline workflow
 boundaries:
   - name: simulation-domain
     paths: [scripts/simulation/**]
@@ -217,6 +237,13 @@ adopts godot-guard; it may only shrink.
    ones. It never adds or raises an entry.
 4. Raising a limit or re-baselining on purpose is `baseline --init --force`,
    reviewed like any other change.
+
+A project that has paid off its debt sets `baseline: false`. The baseline file
+then grants nothing: every item over a limit fails as if it had no entry, and
+each rule that still has entries fails `check` and the gate once, on its line
+in the file, with `Remove all <rule> baseline entries: N remain.` at that
+rule's level. `godot-guard baseline` refuses to run. Delete the file, or leave
+it with every rule empty.
 
 Keys are the repo-relative path for file rules (`long-comment`,
 `interface-cap`, and the counted pattern rules) and `path::name` for the complexity rules, where the name is

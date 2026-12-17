@@ -12,7 +12,7 @@ hexstead (`PedroNavHur/hexstead`) and wingmen (`PedroNavHur/heavenrest`).
 | Next.js guardrail | Godot equivalent | Owner |
 | --- | --- | --- |
 | oxfmt / `format:check` | `gdformat --check` | gdtoolkit |
-| oxlint core rules | `gdlint` with `.gdlintrc` | gdtoolkit |
+| oxlint core rules | `gdlint` with the project's `.gdlintrc`, else the fleet policy | gdtoolkit |
 | `tsc` strict, `no-unsafe-*` | GDScript analyzer warnings set to error in `project.godot`, loaded headless | Godot |
 | `strict: true` in tsconfig | `analyzer-config` (those warnings stay at error) | godot-guard |
 | `complexity` max 16, `cognitive-complexity` max 8 | `cognitive-complexity`, `cyclomatic-complexity` | godot-guard |
@@ -68,10 +68,11 @@ rules:                    # set a rule to off to disable it
   self-assign: error
   per-frame-allocation: warn  # advisory: warn or off
 relaxed-warnings: []      # analyzer warnings project.godot may keep below error
+baseline: true            # false: the baseline file grants nothing (0.8.0)
 boundaries: []            # see "boundary"
 gate:
   format: true            # gdformat --check <paths>
-  lint: true              # gdlint <paths>
+  lint: true              # gdlint <paths>, under the fleet policy without a gdlintrc (0.8.0)
   steps: []               # extra shell commands, run from the repo root, before Godot
   import: true            # godot --headless --editor --quit
   analyzer: true          # load every scanned script headless
@@ -123,6 +124,11 @@ Sorted keys, two-space indent, trailing newline, so diffs stay small.
   only to entries whose path is in the subset. A file rule's key is its whole
   path; a complexity key's path ends at its last `::`, so paths may contain
   `::`.
+- With `baseline: false` (0.8.0) the file grants no allowance: items are
+  judged as if it were empty, so no entry is stale or loose. Each rule that
+  still has entries is one problem on the baseline file, at the line of its
+  key, at that rule's level, in any scope: `Remove all <rule> baseline
+  entries: N remain.` `godot-guard baseline` exits 1 without writing.
 
 ## CLI: `godot-guard`
 
@@ -179,6 +185,13 @@ Run from anywhere inside the repo; the root is the nearest directory holding
 - `godot-guard baseline [--init [--force]]`: as above.
 - `godot-guard format [FILE...]`: `gdformat` in write mode on the files or
   paths. For the pre-commit skill's format step.
+- `godot-guard lint [-v] [FILE...]` (0.8.0): `gdlint` on the selected files,
+  as the gate's lint step runs it. gdlint reads the nearest `gdlintrc` or
+  `.gdlintrc` above the root; without one it uses the fleet policy, gdlint's
+  defaults with `function-variable-name: _?[a-z][a-z0-9]*(_[a-z0-9]+)*` and
+  `excluded_directories` {.git, .godot, .venv}. A project's file replaces the
+  policy entirely. `-v` logs the config, naming the fleet policy when it is
+  used.
 - `godot-guard run -- ARGS...`: run Godot (resolved as below) with ARGS,
   stream output, and fail when Godot exits non-zero or prints a line
   containing `SCRIPT ERROR:` or starting with `ERROR:` or `WARNING:`. This is

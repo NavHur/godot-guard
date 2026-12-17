@@ -38,4 +38,11 @@ _Avoid_: surfaces (an implementation name)
 **Baseline**:
 The committed file recording over-limit measurements for ratcheted rules.
 New or worse violations fail `check`. When an in-scope violation improves or
-disappears, `check` fails until the entry is lowered or removed.
+disappears, `check` fails until the entry is lowered or removed. With
+`baseline: false` it grants nothing, and any entry left in it fails.
+
+**Fleet policy**:
+The gdlint config godot-guard lints with when a project has no `gdlintrc` or
+`.gdlintrc`: gdlint's defaults, with a leading `_` allowed on local variable
+names and `.godot` and `.venv` excluded from directory walks.
+_Avoid_: default gdlintrc (gdlint's own defaults differ)
