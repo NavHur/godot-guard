@@ -168,44 +168,53 @@ mod tests {
 
     #[test]
     fn float_repr_matches_python() {
-        assert_eq!(float_repr(1e-5), "1e-05");
-        assert_eq!(float_repr(0.0001), "0.0001");
-        assert_eq!(float_repr(1e16), "1e+16");
-        assert_eq!(float_repr(1e15), "1000000000000000.0");
-        assert_eq!(float_repr(1.5e300), "1.5e+300");
-        assert_eq!(float_repr(-2.0), "-2.0");
-        assert_eq!(float_repr(f64::NEG_INFINITY), "-inf");
+        for (input, expected) in [
+            (1e-5, "1e-05"),
+            (0.0001, "0.0001"),
+            (1e16, "1e+16"),
+            (1e15, "1000000000000000.0"),
+            (1.5e300, "1.5e+300"),
+            (-2.0, "-2.0"),
+            (f64::NEG_INFINITY, "-inf"),
+        ] {
+            assert_eq!(float_repr(input), expected, "{input:?}");
+        }
     }
 
     #[test]
     fn float_repr_covers_zero_non_finite_and_exponent_edges() {
-        assert_eq!(float_repr(0.0), "0.0");
-        assert_eq!(float_repr(-0.0), "-0.0");
-        assert_eq!(float_repr(f64::NAN), "nan");
-        assert_eq!(float_repr(f64::INFINITY), "inf");
-        assert_eq!(float_repr(123.456), "123.456");
-        assert_eq!(float_repr(9.99e15), "9990000000000000.0");
-        assert_eq!(float_repr(-1.5e-7), "-1.5e-07");
-        assert_eq!(float_repr(1e22), "1e+22");
-        assert_eq!(float_repr(5e-324), "5e-324");
-        assert_eq!(float_repr(-1e100), "-1e+100");
-        assert_eq!(float_repr(2.5e-5), "2.5e-05");
+        for (input, expected) in [
+            (0.0, "0.0"),
+            (-0.0, "-0.0"),
+            (f64::NAN, "nan"),
+            (f64::INFINITY, "inf"),
+            (123.456, "123.456"),
+            (9.99e15, "9990000000000000.0"),
+            (-1.5e-7, "-1.5e-07"),
+            (1e22, "1e+22"),
+            (5e-324, "5e-324"),
+            (-1e100, "-1e+100"),
+            (2.5e-5, "2.5e-05"),
+        ] {
+            assert_eq!(float_repr(input), expected, "{input:?}");
+        }
     }
 
     #[test]
     fn repr_matches_python() {
-        assert_eq!(repr("abc"), "'abc'");
-        assert_eq!(repr("a.gd::gone"), "'a.gd::gone'");
-        assert_eq!(repr("it's"), "\"it's\"");
-        assert_eq!(repr("'\""), "'\\'\"'");
-        assert_eq!(repr("both ' and \""), "'both \\' and \"'");
-        assert_eq!(repr("a\\b\n\u{1}"), "'a\\\\b\\n\\x01'");
-        assert_eq!(repr("é"), "'é'");
-        assert_eq!(
-            repr("tab\there\\\x01\u{a0}é"),
-            "'tab\\there\\\\\\x01\\xa0é'"
-        );
-        assert_eq!(repr("\u{2028}\u{1f600}"), "'\\u2028😀'");
+        for (input, expected) in [
+            ("abc", "'abc'"),
+            ("a.gd::gone", "'a.gd::gone'"),
+            ("it's", "\"it's\""),
+            ("'\"", "'\\'\"'"),
+            ("both ' and \"", "'both \\' and \"'"),
+            ("a\\b\n\u{1}", "'a\\\\b\\n\\x01'"),
+            ("é", "'é'"),
+            ("tab\there\\\x01\u{a0}é", "'tab\\there\\\\\\x01\\xa0é'"),
+            ("\u{2028}\u{1f600}", "'\\u2028😀'"),
+        ] {
+            assert_eq!(repr(input), expected, "{input:?}");
+        }
     }
 
     #[test]

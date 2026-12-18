@@ -173,20 +173,24 @@ mod tests {
 
     #[test]
     fn sets_follow_python() {
-        assert!(matches("[ab].gd", "b.gd"));
-        assert!(matches("[!ab].gd", "c.gd"));
+        for (pattern, name) in [
+            ("[ab].gd", "b.gd"),
+            ("[!ab].gd", "c.gd"),
+            ("[]]", "]"),
+            ("[!]]", "a"),
+            ("[a-c]", "b"),
+            ("[a-]", "-"),
+            ("[--a]", "-"),
+            ("[!a-c-e]", "d"),
+            ("[a-c-e]", "-"),
+            ("[[]", "["),
+            ("[&~|]", "~"),
+            ("[\\]", "\\"),
+            ("[^]", "^"),
+        ] {
+            assert!(matches(pattern, name), "{pattern:?} on {name:?}");
+        }
         assert!(!matches("[!ab].gd", "a.gd"));
-        assert!(matches("[]]", "]"));
-        assert!(matches("[!]]", "a"));
-        assert!(matches("[a-c]", "b"));
-        assert!(matches("[a-]", "-"));
-        assert!(matches("[--a]", "-"));
-        assert!(matches("[!a-c-e]", "d"));
-        assert!(matches("[a-c-e]", "-"));
-        assert!(matches("[[]", "["));
-        assert!(matches("[&~|]", "~"));
-        assert!(matches("[\\]", "\\"));
-        assert!(matches("[^]", "^"));
     }
 
     #[test]
