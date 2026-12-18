@@ -241,14 +241,19 @@ fn test_steps_get_a_fresh_data_dir_that_is_removed_afterwards() {
             .count(),
         1
     );
-    if cfg!(target_os = "macos") {
-        // Godot on macOS ignores XDG_DATA_HOME; HOME moves its user:// directory.
-        assert_eq!(value(&env, "HOME"), value(&env, "XDG_DATA_HOME"));
-    } else {
-        assert_eq!(value(&env, "HOME"), std::env::var_os("HOME"));
-    }
+    assert_eq!(value(&env, "HOME"), expected_home(&env));
     drop(isolated);
     assert!(!data.exists());
+}
+
+/// The HOME an isolated step should see: its data dir on macOS, the inherited HOME elsewhere.
+fn expected_home(env: &[(OsString, OsString)]) -> Option<OsString> {
+    if cfg!(target_os = "macos") {
+        // Godot on macOS ignores XDG_DATA_HOME; HOME moves its user:// directory.
+        value(env, "XDG_DATA_HOME")
+    } else {
+        std::env::var_os("HOME")
+    }
 }
 
 #[test]

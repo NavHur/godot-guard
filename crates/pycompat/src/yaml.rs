@@ -376,12 +376,9 @@ mod tests {
     fn plain_scalars_resolve_as_yaml_1_1() {
         let value =
             one("[yes, Off, 017, 1_000, 1:30, 0x1F, 0b11, ~, '', 1.5, 09, -0, .inf, abc, '1']");
-        let Value::List(items) = value else {
-            panic!("a list")
-        };
         assert_eq!(
-            items[..9],
-            [
+            value,
+            Value::List(vec![
                 Value::Bool(true),
                 Value::Bool(false),
                 Value::Int(15),
@@ -391,15 +388,13 @@ mod tests {
                 Value::Int(3),
                 Value::Null,
                 Value::Str(String::new()),
-            ]
-        );
-        assert_eq!(items[9], Value::Float(1.5));
-        assert_eq!(items[10], Value::Str("09".into()));
-        assert_eq!(items[11], Value::Int(0));
-        assert_eq!(items[12], Value::Float(f64::INFINITY));
-        assert_eq!(
-            items[13..],
-            [Value::Str("abc".into()), Value::Str("1".into())]
+                Value::Float(1.5),
+                Value::Str("09".into()),
+                Value::Int(0),
+                Value::Float(f64::INFINITY),
+                Value::Str("abc".into()),
+                Value::Str("1".into()),
+            ])
         );
     }
 
@@ -428,11 +423,15 @@ mod tests {
     }
 
     #[test]
-    fn collection_tags_pick_the_collection_or_refuse() {
+    fn collection_tags_pick_the_collection() {
         assert_eq!(one("!!map {a: 1}"), one("{a: 1}"));
         assert_eq!(one("!!seq [1]"), one("[1]"));
         assert_eq!(one("! {a: 1}"), one("{a: 1}"));
         assert_eq!(one("!!set {a}"), Value::Set(vec![Value::Str("a".into())]));
+    }
+
+    #[test]
+    fn collection_tags_refuse_the_wrong_node_kind_and_custom_tags() {
         for text in [
             "!!set [1]",
             "!!map [1]",

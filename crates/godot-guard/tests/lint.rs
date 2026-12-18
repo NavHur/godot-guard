@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::Repo;
+use common::{Repo, Run};
 
 /// A function whose local is unused, which a leading `_` marks.
 const UNUSED_LOCAL: &str = "extends Node\n\n\nfunc f() -> void:\n\tvar _unused := 1\n";
@@ -69,23 +69,32 @@ fn lint_selects_scripts_as_format_does() {
     );
 }
 
-#[test]
-fn dash_leading_scripts_are_paths_even_when_they_look_like_help() {
-    let repo = Repo::new(
+/// Two scripts that fail gdlint's defaults, one named like `-h`, and a clean `-clean.gd`.
+fn dash_leading_project() -> Repo {
+    Repo::new(
         &[
             ("-h.gd", "var BadName = 1\n"),
             ("a.gd", "var BadName = 1\n"),
             ("-clean.gd", "extends Node\n"),
         ],
         None,
-    );
+    )
+}
+
+/// The run failed and reported both bad scripts, `-h.gd` included.
+fn assert_reports_both_bad_scripts(run: &Run) {
+    assert_eq!(run.status, 1, "{run:?}");
+    for path in ["-h.gd", "a.gd"] {
+        assert!(run.stderr.contains(&format!("{path}:1: Error:")), "{run:?}");
+    }
+}
+
+#[test]
+fn dash_leading_scripts_are_paths_even_when_they_look_like_help() {
+    let repo = dash_leading_project();
     assert_eq!(repo.run(&["lint", "./-clean.gd"]).status, 0);
     for args in [&["lint"][..], &["gate", "--fast"]] {
-        let run = repo.run(args);
-        assert_eq!(run.status, 1, "{run:?}");
-        for path in ["-h.gd", "a.gd"] {
-            assert!(run.stderr.contains(&format!("{path}:1: Error:")), "{run:?}");
-        }
+        assert_reports_both_bad_scripts(&repo.run(args));
     }
     let run = repo.run(&["format"]);
     assert_eq!(run.status, 0, "{run:?}");

@@ -45,16 +45,11 @@ jobs:
       - run: python -m unittest
 
       # Run extra checks in the required 3.13 leg; 3.9 only tests compatibility.
-      # File size and complexity against the base; installs the pinned scorers under $RUNNER_TEMP/complexity.
-      - uses: NavHur/actions/checks@975dffebf48c2090d56663956f499ac950bfe04c # v1.0.4
+      # File size against the base, and every tracked function's complexity (scope: tree).
+      - uses: NavHur/actions/checks@953f504f78b85bf5c1dd51979f0ec98f827d0dd9 # v1.0.19
         if: matrix.python-version == '3.13' && (success() || failure())
-      - name: Check the whole tree's complexity
-        if: matrix.python-version == '3.13' && (success() || failure())
-        env:
-          # Reuse the pinned scorers the checks action installed.
-          PBP_COMPLEXITY: ${{ runner.temp }}/complexity/home/.local/bin/pbp-complexity
-          PBP_GODOT_GUARD: ${{ runner.temp }}/complexity/home/.local/bin/godot-guard
-        run: python3 tools/check_complexity.py
+        with:
+          scope: tree
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         if: matrix.python-version == '3.13' && (success() || failure())
         with:
@@ -78,7 +73,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          changed=$(git diff --name-only "$BASE" HEAD -- crates/ 'Cargo.*' rust-toolchain.toml \
+          changed=$(git diff --name-only "$BASE" HEAD -- crates/ 'Cargo.*' clippy.toml rust-toolchain.toml \
             src/godot_guard/data/analyze_scripts.gd src/godot_guard/templates/pre-commit src/godot_guard/templates/pre-push)
           if [ -n "$changed" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"

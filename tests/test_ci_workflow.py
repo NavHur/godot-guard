@@ -29,7 +29,6 @@ class CiWorkflowTest(unittest.TestCase):
         commands = {step.get("run"): step for step in test["steps"]}
         self.assertIn("python -m unittest", commands)
         for command in (
-            "python3 tools/check_complexity.py",
             ".venv/bin/ruff format --check .",
             ".venv/bin/ruff check .",
             ".venv/bin/ty check",
@@ -41,6 +40,9 @@ class CiWorkflowTest(unittest.TestCase):
                 self.assertFalse(commands[command].get("continue-on-error", False))
         checks = next(step for step in test["steps"] if step.get("uses", "").startswith("NavHur/actions/checks@"))
         self.assertIn("matrix.python-version == '3.13'", checks["if"])
+        self.assertEqual(checks["with"]["scope"], "tree")
+        self.assertFalse(checks.get("continue-on-error", False))
+        self.assertRegex(checks["uses"], r"^NavHur/actions/checks@[0-9a-f]{40}$")
 
     def test_pr_rust_cache_matches_main_cache(self):
         pr, main = self.jobs["test"], self.jobs["rust"]
@@ -96,6 +98,14 @@ class RustDetectorTest(unittest.TestCase):
         result = self.detect(self.base)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.output.read_text(), "")
+
+    def test_clippy_config_triggers_rust_lint(self):
+        (self.root / "clippy.toml").write_text("cognitive-complexity-threshold = 6")
+        self.git("add", ".")
+        self.git("commit", "-qm", "clippy")
+        result = self.detect(self.base)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.output.read_text(), "changed=true\n")
 
     def test_shared_inputs_trigger_rust_lint(self):
         base = self.base

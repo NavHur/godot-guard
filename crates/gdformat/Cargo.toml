@@ -15,3 +15,6 @@ rayon = "1.12.0"
 gdscript = { path = "../gdscript", features = ["oracle"] }
 serde = "1"
 serde_json = { version = "1", features = ["unbounded_depth"] }
+
+[lints]
+workspace = true

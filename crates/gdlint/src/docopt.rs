@@ -325,44 +325,49 @@ mod tests {
         ))
     }
 
-    #[test]
-    fn matches_the_oracle_on_edge_cases() {
-        assert_eq!(run(&[]), Command::Usage(USAGE.into()));
-        assert_eq!(run(&["ok.gd", "-h", "--bogus"]), Command::Help);
-        assert_eq!(run(&["ok.gd", "--version"]), Command::Version);
-        assert_eq!(
-            run(&["--bogus", "ok.gd"]),
-            warning("Option(None, '--bogus', 0, True)")
-        );
-        assert_eq!(
-            run(&["-d", "-v"]),
-            warning("Option('-v', '--verbose', 0, True)")
-        );
-        assert_eq!(
-            run(&["ok.gd", "-d"]),
-            warning("Option('-d', '--dump-default-config', 0, True)")
-        );
-        assert_eq!(
-            run(&["-vv", "ok.gd"]),
-            warning("Option('-v', '--verbose', 0, True)")
-        );
-        assert_eq!(
-            run(&["--ver", "ok.gd"]),
-            warning("Option(None, '--ver', 0, True)")
-        );
-        assert_eq!(run(&["-xd"]), warning("Option('-x', None, 0, True)"));
-        assert_eq!(
-            run(&["--verbose=1", "ok.gd"]),
-            Command::Usage(format!("--verbose must not have an argument\n{USAGE}"))
-        );
-        assert_eq!(run(&["-d"]), Command::Dump);
-        let lint = |paths: &[&str], verbose| Command::Lint {
+    fn lint(paths: &[&str], verbose: bool) -> Command {
+        Command::Lint {
             paths: paths.iter().map(|s| s.to_string()).collect(),
             verbose,
-        };
-        assert_eq!(run(&["--verb", "ok.gd"]), lint(&["ok.gd"], true));
-        assert_eq!(run(&["--", "-x.gd"]), lint(&["--", "-x.gd"], false));
-        assert_eq!(run(&["-", "-1", "-1e3"]), lint(&["-", "-1", "-1e3"], false));
+        }
+    }
+
+    #[test]
+    fn matches_the_oracle_on_edge_cases() {
+        let cases: [(&[&str], Command); 14] = [
+            (&[], Command::Usage(USAGE.into())),
+            (&["ok.gd", "-h", "--bogus"], Command::Help),
+            (&["ok.gd", "--version"], Command::Version),
+            (
+                &["--bogus", "ok.gd"],
+                warning("Option(None, '--bogus', 0, True)"),
+            ),
+            (&["-d", "-v"], warning("Option('-v', '--verbose', 0, True)")),
+            (
+                &["ok.gd", "-d"],
+                warning("Option('-d', '--dump-default-config', 0, True)"),
+            ),
+            (
+                &["-vv", "ok.gd"],
+                warning("Option('-v', '--verbose', 0, True)"),
+            ),
+            (
+                &["--ver", "ok.gd"],
+                warning("Option(None, '--ver', 0, True)"),
+            ),
+            (&["-xd"], warning("Option('-x', None, 0, True)")),
+            (
+                &["--verbose=1", "ok.gd"],
+                Command::Usage(format!("--verbose must not have an argument\n{USAGE}")),
+            ),
+            (&["-d"], Command::Dump),
+            (&["--verb", "ok.gd"], lint(&["ok.gd"], true)),
+            (&["--", "-x.gd"], lint(&["--", "-x.gd"], false)),
+            (&["-", "-1", "-1e3"], lint(&["-", "-1", "-1e3"], false)),
+        ];
+        for (args, expected) in cases {
+            assert_eq!(run(args), expected, "{args:?}");
+        }
     }
 
     #[test]

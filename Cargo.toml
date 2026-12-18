@@ -11,3 +11,7 @@ rust-version = "1.99"
 [profile.release]
 lto = "fat"
 codegen-units = 1
+
+# Cognitive complexity at NavHur's limit; clippy.toml sets the threshold. CI's clippy runs with -D warnings.
+[workspace.lints.clippy]
+cognitive_complexity = "warn"

@@ -6,64 +6,75 @@ fn m(matcher: Matcher, text: &str) -> Option<&str> {
     match_at(matcher, text).map(|len| &text[..len])
 }
 
+/// Asserts that each matcher matches exactly the expected prefix of its text, or nothing.
+fn assert_matches(cases: &[(Matcher, &str, Option<&str>)]) {
+    for &(matcher, text, expected) in cases {
+        assert_eq!(m(matcher, text), expected, "{matcher:?} on {text:?}");
+    }
+}
+
 #[test]
 fn strings_stop_at_the_first_unescaped_quote() {
-    assert_eq!(
-        m(Matcher::RegularString, r#""a\\" + "b""#),
-        Some(r#""a\\""#)
-    );
-    assert_eq!(m(Matcher::RegularString, r#""a\"b" x"#), Some(r#""a\"b""#));
-    assert_eq!(m(Matcher::RegularString, r#""\\\"" x"#), Some(r#""\\\"""#));
-    assert_eq!(m(Matcher::RegularString, "\"\" x"), Some("\"\""));
-    assert_eq!(m(Matcher::RegularString, "\"\"\"doc\"\"\""), None);
-    assert_eq!(m(Matcher::RegularString, "\"a\nb\""), None);
-    assert_eq!(m(Matcher::RegularRString, "R'x' y"), Some("R'x'"));
-    assert_eq!(
-        m(Matcher::LongString, "'''a\n'b'''' x"),
-        Some("'''a\n'b'''")
-    );
-    assert_eq!(
-        m(Matcher::LongRString, "r\"\"\"\\\"\"\"\"\"\" x"),
-        Some("r\"\"\"\\\"\"\"\"")
-    );
+    assert_matches(&[
+        (Matcher::RegularString, r#""a\\" + "b""#, Some(r#""a\\""#)),
+        (Matcher::RegularString, r#""a\"b" x"#, Some(r#""a\"b""#)),
+        (Matcher::RegularString, r#""\\\"" x"#, Some(r#""\\\"""#)),
+        (Matcher::RegularString, "\"\" x", Some("\"\"")),
+        (Matcher::RegularString, "\"\"\"doc\"\"\"", None),
+        (Matcher::RegularString, "\"a\nb\"", None),
+        (Matcher::RegularRString, "R'x' y", Some("R'x'")),
+        (Matcher::LongString, "'''a\n'b'''' x", Some("'''a\n'b'''")),
+        (
+            Matcher::LongRString,
+            "r\"\"\"\\\"\"\"\"\"\" x",
+            Some("r\"\"\"\\\"\"\"\""),
+        ),
+    ]);
 }
 
 #[test]
 fn numbers_take_lark_alternatives_in_order() {
-    assert_eq!(m(Matcher::Number, "1e5.5"), Some("1e5"));
-    assert_eq!(m(Matcher::Number, "1.e5x"), Some("1.e5"));
-    assert_eq!(m(Matcher::Number, "1.x"), Some("1."));
-    assert_eq!(m(Matcher::Number, "-.5e"), Some("-.5"));
-    assert_eq!(m(Matcher::Number, "1_000e+"), Some("1_000"));
-    assert_eq!(m(Matcher::Number, "+."), None);
-    assert_eq!(m(Matcher::Hex, "-0x_1"), None);
-    assert_eq!(m(Matcher::Bin, "0b01_2"), Some("0b01_"));
+    assert_matches(&[
+        (Matcher::Number, "1e5.5", Some("1e5")),
+        (Matcher::Number, "1.e5x", Some("1.e5")),
+        (Matcher::Number, "1.x", Some("1.")),
+        (Matcher::Number, "-.5e", Some("-.5")),
+        (Matcher::Number, "1_000e+", Some("1_000")),
+        (Matcher::Number, "+.", None),
+        (Matcher::Hex, "-0x_1", None),
+        (Matcher::Bin, "0b01_2", Some("0b01_")),
+    ]);
 }
 
 #[test]
 fn type_hints_take_brackets_whole_or_not_at_all() {
-    assert_eq!(m(Matcher::TypeHint, "Array[int] ="), Some("Array[int]"));
-    assert_eq!(
-        m(Matcher::TypeHint, "Dictionary[A.B , C . D]"),
-        Some("Dictionary[A.B , C . D]")
-    );
-    assert_eq!(m(Matcher::TypeHint, "Array[int"), Some("Array"));
-    assert_eq!(m(Matcher::TypeHint, "a . b"), Some("a . b"));
-    assert_eq!(m(Matcher::TypeHint, "a .  b"), Some("a"));
-    assert_eq!(m(Matcher::TypeHint, "a. 1"), Some("a"));
-    assert_eq!(m(Matcher::TypeHint, "A[B, ]"), Some("A"));
+    assert_matches(&[
+        (Matcher::TypeHint, "Array[int] =", Some("Array[int]")),
+        (
+            Matcher::TypeHint,
+            "Dictionary[A.B , C . D]",
+            Some("Dictionary[A.B , C . D]"),
+        ),
+        (Matcher::TypeHint, "Array[int", Some("Array")),
+        (Matcher::TypeHint, "a . b", Some("a . b")),
+        (Matcher::TypeHint, "a .  b", Some("a")),
+        (Matcher::TypeHint, "a. 1", Some("a")),
+        (Matcher::TypeHint, "A[B, ]", Some("A")),
+    ]);
 }
 
 #[test]
 fn numbers_cover_each_lark_alternative() {
-    assert_eq!(m(Matcher::Number, "12_3 x"), Some("12_3"));
-    assert_eq!(m(Matcher::Number, "1e5e5"), Some("1e5"));
-    assert_eq!(m(Matcher::Number, "1.5e+2x"), Some("1.5e+2"));
-    assert_eq!(m(Matcher::Number, "1.5e"), Some("1.5"));
-    assert_eq!(m(Matcher::Number, ".5e3"), Some(".5e3"));
-    assert_eq!(m(Matcher::Number, "-.5e-1x"), Some("-.5e-1"));
-    assert_eq!(m(Matcher::Number, "+1e x"), Some("+1"));
-    assert_eq!(m(Matcher::Number, "1.2.3"), Some("1.2"));
+    assert_matches(&[
+        (Matcher::Number, "12_3 x", Some("12_3")),
+        (Matcher::Number, "1e5e5", Some("1e5")),
+        (Matcher::Number, "1.5e+2x", Some("1.5e+2")),
+        (Matcher::Number, "1.5e", Some("1.5")),
+        (Matcher::Number, ".5e3", Some(".5e3")),
+        (Matcher::Number, "-.5e-1x", Some("-.5e-1")),
+        (Matcher::Number, "+1e x", Some("+1")),
+        (Matcher::Number, "1.2.3", Some("1.2")),
+    ]);
     for text in ["", "-", "e5", ".", "-.e5", ".x", "_1"] {
         assert_eq!(m(Matcher::Number, text), None, "{text:?}");
     }
@@ -71,11 +82,13 @@ fn numbers_cover_each_lark_alternative() {
 
 #[test]
 fn type_hints_fall_back_to_the_bare_name() {
-    assert_eq!(m(Matcher::TypeHint, "A x"), Some("A"));
-    assert_eq!(m(Matcher::TypeHint, "A[B]"), Some("A[B]"));
-    assert_eq!(m(Matcher::TypeHint, "A[B,C]"), Some("A[B,C]"));
-    assert_eq!(m(Matcher::TypeHint, "A[B ,C]"), Some("A[B ,C]"));
-    assert_eq!(m(Matcher::TypeHint, "A[B, C]"), Some("A[B, C]"));
+    assert_matches(&[
+        (Matcher::TypeHint, "A x", Some("A")),
+        (Matcher::TypeHint, "A[B]", Some("A[B]")),
+        (Matcher::TypeHint, "A[B,C]", Some("A[B,C]")),
+        (Matcher::TypeHint, "A[B ,C]", Some("A[B ,C]")),
+        (Matcher::TypeHint, "A[B, C]", Some("A[B, C]")),
+    ]);
     for text in [
         "A[]", "A[B C]", "A[B,", "A[B,C", "A[B,C.]", "A[B,C D]", "A[B  ,C]",
     ] {

@@ -12,3 +12,6 @@ gdscript = { path = "../gdscript" }
 gdscript = { path = "../gdscript", features = ["oracle"] }
 serde_json = { version = "1", features = ["unbounded_depth"] }
 serde = "1"
+
+[lints]
+workspace = true

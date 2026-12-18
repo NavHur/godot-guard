@@ -15,22 +15,24 @@ fn scalar_of(text: &str) -> Value {
 
 #[test]
 fn scalars_resolve_as_yaml_1_1() {
-    assert_eq!(scalar_of("off"), Value::Bool(false));
-    assert_eq!(scalar_of("Yes"), Value::Bool(true));
-    assert_eq!(scalar_of("'off'"), Value::Str("off".into()));
-    assert_eq!(scalar_of("1_000"), Value::Int(1000));
-    assert_eq!(scalar_of("017"), Value::Int(15));
-    assert_eq!(scalar_of("0x1F"), Value::Int(31));
-    assert_eq!(scalar_of("1:30"), Value::Int(90));
-    assert_eq!(scalar_of("1.5"), Value::Float(1.5));
-    assert_eq!(scalar_of("~"), Value::Null);
-    assert_eq!(scalar_of(""), Value::Null);
-    assert_eq!(scalar_of("auto"), Value::Str("auto".into()));
-    assert_eq!(scalar_of("!!str 3"), Value::Str("3".into()));
-    assert_eq!(
-        scalar_of("2024-01-02"),
-        Value::Timestamp("2024-01-02".into())
-    );
+    let cases = [
+        ("off", Value::Bool(false)),
+        ("Yes", Value::Bool(true)),
+        ("'off'", Value::Str("off".into())),
+        ("1_000", Value::Int(1000)),
+        ("017", Value::Int(15)),
+        ("0x1F", Value::Int(31)),
+        ("1:30", Value::Int(90)),
+        ("1.5", Value::Float(1.5)),
+        ("~", Value::Null),
+        ("", Value::Null),
+        ("auto", Value::Str("auto".into())),
+        ("!!str 3", Value::Str("3".into())),
+        ("2024-01-02", Value::Timestamp("2024-01-02".into())),
+    ];
+    for (text, want) in cases {
+        assert_eq!(scalar_of(text), want, "{text:?}");
+    }
 }
 
 #[test]

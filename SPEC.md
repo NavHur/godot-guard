@@ -32,8 +32,8 @@ hexstead (`PedroNavHur/hexstead`) and wingmen (`PedroNavHur/heavenrest`).
   `PyYAML` (config). Tests use stdlib `unittest`.
 - Follow Pedro's own limits in this code: functions at cognitive 6 /
   cyclomatic 18 or below, no nested conditional expressions, comments at most
-  two prose lines. Verify with `python3 tools/check_complexity.py` (the check
-  CI runs) and
+  two prose lines. CI checks complexity over the whole tree with
+  `NavHur/actions/checks` (`scope: tree`); check comments with
   `~/.agents/skills/pedro-best-practices/scripts/long_comments.py EMPTY --repo .`.
 - Output lines are `path:line: message (rule)` so editors and agents can jump.
   Paths are repo-relative POSIX.

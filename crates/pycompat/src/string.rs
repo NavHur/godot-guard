@@ -76,30 +76,41 @@ fn line_break_len(rest: &str) -> usize {
 mod tests {
     use super::*;
 
+    /// Asserts that each text splits into exactly the expected lines.
+    fn assert_splits(cases: &[(&str, &[&str])]) {
+        for &(text, expected) in cases {
+            assert_eq!(splitlines(text), expected, "{text:?}");
+        }
+    }
+
     #[test]
     fn splitlines_matches_python() {
-        assert_eq!(
-            splitlines("a\nb\r\nc\rd\x0be\u{2028}f\n"),
-            ["a", "b", "c", "d", "e", "f"]
-        );
-        assert_eq!(splitlines("a\n\nb"), ["a", "", "b"]);
-        assert_eq!(splitlines("a\n\n"), ["a", ""]);
-        assert_eq!(splitlines("a\r\nb\rc\u{2028}d\u{c}"), ["a", "b", "c", "d"]);
-        assert_eq!(splitlines("a\u{1f}b"), ["a\u{1f}b"]);
-        assert!(splitlines("").is_empty());
-        assert_eq!(splitlines("\n"), [""]);
-        assert_eq!(splitlines("\u{2028}x"), ["", "x"]);
+        assert_splits(&[
+            (
+                "a\nb\r\nc\rd\x0be\u{2028}f\n",
+                &["a", "b", "c", "d", "e", "f"],
+            ),
+            ("a\n\nb", &["a", "", "b"]),
+            ("a\n\n", &["a", ""]),
+            ("a\r\nb\rc\u{2028}d\u{c}", &["a", "b", "c", "d"]),
+            ("a\u{1f}b", &["a\u{1f}b"]),
+            ("", &[]),
+            ("\n", &[""]),
+            ("\u{2028}x", &["", "x"]),
+        ]);
     }
 
     #[test]
     fn splitlines_pairs_only_cr_with_a_following_lf() {
-        assert_eq!(splitlines("a\r"), ["a"]);
-        assert_eq!(splitlines("a\r\n"), ["a"]);
-        assert_eq!(splitlines("\r\n\r\n"), ["", ""]);
-        assert_eq!(splitlines("\r\r\n"), ["", ""]);
-        assert_eq!(splitlines("\n\r"), ["", ""]);
-        assert_eq!(splitlines("a\u{85}b\u{2029}"), ["a", "b"]);
-        assert_eq!(splitlines("\r\nx"), ["", "x"]);
+        assert_splits(&[
+            ("a\r", &["a"]),
+            ("a\r\n", &["a"]),
+            ("\r\n\r\n", &["", ""]),
+            ("\r\r\n", &["", ""]),
+            ("\n\r", &["", ""]),
+            ("a\u{85}b\u{2029}", &["a", "b"]),
+            ("\r\nx", &["", "x"]),
+        ]);
     }
 
     #[test]

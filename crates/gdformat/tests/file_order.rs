@@ -29,21 +29,28 @@ fn gdformat(args: &[String], cwd: &Path) -> (String, String, i32) {
     (text(stdout), text(stderr), status)
 }
 
-#[test]
-fn check_reports_in_file_order_up_to_the_stop() {
-    let dir = project("order");
+/// Writes `f00.gd` through `f39.gd`, each holding `code(index)`, then runs `gdformat --check` on them.
+fn check_numbered_files(
+    name: &str,
+    code: impl Fn(usize) -> &'static [u8],
+) -> (String, String, i32) {
+    let dir = project(name);
     let names: Vec<String> = (0..40).map(|i| format!("f{i:02}.gd")).collect();
     for (i, name) in names.iter().enumerate() {
-        let code: &[u8] = match i {
-            30 => UNDECODABLE,
-            _ if i % 3 == 0 => UNFORMATTED.as_bytes(),
-            _ => FORMATTED.as_bytes(),
-        };
-        std::fs::write(dir.join(name), code).unwrap();
+        std::fs::write(dir.join(name), code(i)).unwrap();
     }
     let mut args = vec!["--check".to_owned()];
-    args.extend(names.iter().cloned());
-    let (stdout, stderr, status) = gdformat(&args, &dir);
+    args.extend(names);
+    gdformat(&args, &dir)
+}
+
+#[test]
+fn check_reports_in_file_order_up_to_the_stop() {
+    let (stdout, stderr, status) = check_numbered_files("order", |i| match i {
+        30 => UNDECODABLE,
+        _ if i % 3 == 0 => UNFORMATTED.as_bytes(),
+        _ => FORMATTED.as_bytes(),
+    });
     let mut expected: String = (0..30)
         .step_by(3)
         .map(|i| format!("would reformat f{i:02}.gd\n"))
@@ -61,20 +68,15 @@ const PANICS_IN_GETTER: &str = "var a: int = 0:\n\tset(value):\n\t\ta = value\n\
 
 #[test]
 fn a_panic_surfaces_after_the_reports_before_it() {
-    let dir = project("panic");
-    let names: Vec<String> = (0..40).map(|i| format!("f{i:02}.gd")).collect();
-    for (i, name) in names.iter().enumerate() {
+    let (stdout, stderr, status) = check_numbered_files("panic", |i| {
         let code = match i {
             10 => PANICS_IN_MATCH,
             25 => PANICS_IN_GETTER,
             _ if i % 3 == 0 => UNFORMATTED,
             _ => FORMATTED,
         };
-        std::fs::write(dir.join(name), code).unwrap();
-    }
-    let mut args = vec!["--check".to_owned()];
-    args.extend(names.iter().cloned());
-    let (stdout, stderr, status) = gdformat(&args, &dir);
+        code.as_bytes()
+    });
     let mut expected: String = (0..10)
         .step_by(3)
         .map(|i| format!("would reformat f{i:02}.gd\n"))

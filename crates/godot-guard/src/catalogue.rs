@@ -277,10 +277,17 @@ mod tests {
 
     #[test]
     fn every_counted_pattern_rule_has_a_default_level_and_a_baseline_slot() {
-        for (name, noun) in COUNTED {
+        for (name, _) in COUNTED {
             let rule = Rule::named(name).expect("a counted rule is in the catalogue");
             assert!(Rule::defaults().any(|(set, level)| set == rule && level == Level::Error));
             assert!(Rule::baselined().any(|baselined| baselined == rule));
+        }
+    }
+
+    #[test]
+    fn every_counted_pattern_rule_counts_its_noun_per_parsed_file() {
+        for (name, noun) in COUNTED {
+            let rule = Rule::named(name).expect("a counted rule is in the catalogue");
             assert!(Rule::counted().any(|counted| counted == (rule, noun)));
             assert!(rule.needs_parse());
             assert_eq!((rule.limit(), rule.item_path("a::b.gd")), (None, "a::b.gd"));
