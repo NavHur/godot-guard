@@ -39,7 +39,10 @@ pub fn can_start(matcher: Matcher, class: usize) -> bool {
             Matcher::Name | Matcher::TypeHint | Matcher::Anything
         );
     }
-    let b = class as u8;
+    can_start_ascii(matcher, class as u8)
+}
+
+fn can_start_ascii(matcher: Matcher, b: u8) -> bool {
     match matcher {
         Matcher::WsInline => b == b' ' || b == b'\t',
         Matcher::Hex | Matcher::Bin => b == b'-' || b == b'0',
