@@ -117,12 +117,12 @@ fn overlay_wins_by_path_and_class_and_dangling_links_are_skipped() {
     );
 }
 
-/// For each `(parent, extends, why)`, whether a script extending `parent` is excluded as a Resource.
+/// For each `(parent, expected, why)`, whether a script extending `parent` is excluded as a Resource.
 fn assert_extends_resource(surfaces: &mut Surfaces, cases: &[(&str, bool, &str)]) {
-    for &(parent, extends, why) in cases {
+    for &(parent, expected, why) in cases {
         assert_eq!(
             extends_resource(surfaces, parent),
-            extends,
+            expected,
             "{parent}: {why}"
         );
     }

@@ -103,6 +103,7 @@ fn init_points_git_at_the_hooks() {
 fn init_again_skips_everything_it_wrote() {
     let (repo, _) = initialized();
     let again = repo.run(&["init"]);
+    assert_eq!(again.status, 0, "{again:?}");
     assert_eq!(again.stdout.matches("skipped").count(), 4, "{again:?}");
 }
 

@@ -250,6 +250,12 @@ class DevHookTest(unittest.TestCase):
         self.assertEqual(self.calls()[-1], "cargo test --all-features")
         self.assertNotIn("python3 -m unittest", self.calls())
 
+    def test_pre_push_runs_rust_for_clippy_config(self):
+        self.write("clippy.toml", "cognitive-complexity-threshold = 6")
+        self.commit()
+        self.assert_passed(self.push(self.base))
+        self.assertEqual(self.calls()[-1], "cargo test --all-features")
+
     def test_pre_push_runs_both_suites_for_shared_assets(self):
         base = self.base
         for asset in ("data/analyze_scripts.gd", "templates/pre-commit", "templates/pre-push"):

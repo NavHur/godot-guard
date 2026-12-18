@@ -33,22 +33,21 @@ fn runs_every_step_in_order() {
     let run = shim.run(&["gate"]);
     assert_eq!(run.status, 0, "{run:?}");
     let root = shim.repo.root.display().to_string();
-    let calls = shim.calls();
+    let mut calls = shim.calls();
     assert_eq!(calls.len(), 5, "{calls:?}");
-    let script = analyzer_copy(&calls[2], &root);
+    let script = analyzer_copy(&calls.remove(2), &root);
     assert!(
         !Path::new(&script).exists(),
         "the analyzer copy outlived the gate"
     );
     assert_eq!(
-        [&calls[0], &calls[1], &calls[3], &calls[4]],
+        calls,
         [
             "step".to_owned(),
             format!("godot --headless --path {root} --editor --quit"),
             format!("godot --headless --path {root} --script res://tests/run_tests.gd"),
             format!("godot --headless --path {root} --quit-after 3"),
         ]
-        .each_ref()
     );
 }
 
