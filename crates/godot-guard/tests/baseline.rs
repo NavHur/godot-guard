@@ -336,20 +336,30 @@ fn forbidden_debt_alone_fails_a_clean_subset_even_for_warn_and_off() {
             ".godot-guard.yml",
             &format!("baseline: false\nrules:\n  cognitive-complexity: {level}\n"),
         );
-        let run = repo.run(&["check", "--json", "clean.gd"]);
-        assert_eq!(run.status, 1, "{run:?}");
-        let report: serde_json::Value = serde_json::from_str(&run.stdout).unwrap();
-        let problems = report["problems"].as_array().unwrap();
-        assert_eq!(problems.len(), 1);
-        assert_eq!(problems[0]["path"], ".godot-guard-baseline.json");
-        assert_eq!(problems[0]["level"], "error");
-        let gate = repo.run(&["gate", "--fast", "clean.gd"]);
-        assert_eq!(gate.status, 1, "{gate:?}");
-        assert!(
-            gate.stdout
-                .contains("Remove all cognitive-complexity baseline entries: 2 remain."),
-            "{gate:?}"
-        );
-        assert!(gate.stdout.contains("1 error, 0 warnings"), "{gate:?}");
+        assert_check_reports_only_the_debt(repo);
+        assert_gate_reports_only_the_debt(repo);
     }
+}
+
+/// `check --json clean.gd` fails with the forbidden baseline as its one error.
+fn assert_check_reports_only_the_debt(repo: &Repo) {
+    let run = repo.run(&["check", "--json", "clean.gd"]);
+    assert_eq!(run.status, 1, "{run:?}");
+    let report: serde_json::Value = serde_json::from_str(&run.stdout).unwrap();
+    let problems = report["problems"].as_array().unwrap();
+    assert_eq!(problems.len(), 1);
+    assert_eq!(problems[0]["path"], ".godot-guard-baseline.json");
+    assert_eq!(problems[0]["level"], "error");
+}
+
+/// `gate --fast clean.gd` fails on the forbidden baseline entries alone.
+fn assert_gate_reports_only_the_debt(repo: &Repo) {
+    let gate = repo.run(&["gate", "--fast", "clean.gd"]);
+    assert_eq!(gate.status, 1, "{gate:?}");
+    assert!(
+        gate.stdout
+            .contains("Remove all cognitive-complexity baseline entries: 2 remain."),
+        "{gate:?}"
+    );
+    assert!(gate.stdout.contains("1 error, 0 warnings"), "{gate:?}");
 }

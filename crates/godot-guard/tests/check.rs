@@ -4,6 +4,7 @@
 mod common;
 
 use common::{Repo, branches, check, check_json, entries, record, recorded};
+use godot_guard::config::Config;
 use serde_json::{Value, json};
 
 const JSON_CONFIG: &str = "exclude: [vendor]\nlimits:\n  cognitive: 2\n  comment-lines: 3\nrules:\n  cyclomatic-complexity: warn\n  nested-ternary: off\n";
@@ -25,19 +26,24 @@ fn json_reports_settings_files_and_problems() {
     let repo = json_repo();
     let (status, report) = check_json(&repo.config(), None);
     assert_eq!(status, 1);
-    assert_eq!(report["version"], 1);
-    assert_eq!(report["root"], repo.root.to_string_lossy().as_ref());
-    assert_eq!(
-        report["limits"],
-        json!({"cognitive": 2, "cyclomatic": 16, "comment-lines": 3, "inputs": 8})
-    );
-    assert_eq!(report["levels"]["cyclomatic-complexity"], "warn");
-    assert_eq!(report["levels"]["nested-ternary"], "off");
-    assert_eq!(report["levels"]["long-comment"], "error");
-    assert_eq!(report["files"], json!(["a.gd", "b.gd"]));
     let problem = json!({"path": "a.gd", "line": 4, "rule": "cognitive-complexity", "level": "error",
         "message": "busy has cognitive complexity 4 (max 2)"});
-    assert_eq!(report["problems"], json!([problem]));
+    let fields = [
+        ("/version", json!(1)),
+        ("/root", json!(repo.root.to_string_lossy())),
+        (
+            "/limits",
+            json!({"cognitive": 2, "cyclomatic": 16, "comment-lines": 3, "inputs": 8}),
+        ),
+        ("/levels/cyclomatic-complexity", json!("warn")),
+        ("/levels/nested-ternary", json!("off")),
+        ("/levels/long-comment", json!("error")),
+        ("/files", json!(["a.gd", "b.gd"])),
+        ("/problems", json!([problem])),
+    ];
+    for (pointer, want) in fields {
+        assert_eq!(report.pointer(pointer), Some(&want), "{pointer}");
+    }
 }
 
 #[test]
@@ -267,12 +273,18 @@ fn counted_patterns_error_at_each_hit_and_allocations_warn() {
     );
 }
 
-#[test]
-fn counted_patterns_are_baselined_per_file() {
+/// A repo of HOT_PATH whose `baseline --init` ran, and its config.
+fn hot_path_baselined() -> (Repo, Config) {
     let repo = Repo::new(&[("hot.gd", HOT_PATH)], None);
     let run = repo.run(&["baseline", "--init"]);
     assert_eq!(run.status, 0, "{run:?}");
     let config = repo.config();
+    (repo, config)
+}
+
+#[test]
+fn counted_patterns_are_baselined_per_file() {
+    let (_repo, config) = hot_path_baselined();
     for (rule, count) in [
         ("lookup-in-hot-path", 2),
         ("load-in-hot-path", 1),
@@ -286,7 +298,11 @@ fn counted_patterns_are_baselined_per_file() {
     let (status, output) = check(&config, None);
     assert_eq!(status, 0, "{output}");
     assert_eq!(output.matches("(per-frame-allocation)").count(), 2);
+}
 
+#[test]
+fn a_counted_pattern_past_its_baselined_count_fails() {
+    let (repo, config) = hot_path_baselined();
     repo.write("hot.gd", &format!("{HOT_PATH}\tvar f := $Another\n"));
     let (status, output) = check(&config, None);
     assert_eq!(status, 1);

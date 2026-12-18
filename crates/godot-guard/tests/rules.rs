@@ -83,17 +83,17 @@ fn overlay_wins_by_path_and_class_and_dangling_links_are_skipped() {
     let mut surfaces = Surfaces::new(&scripts, &working.root, Some(listed));
     assert!(extends_resource(&mut surfaces, "Base"));
     surfaces.overlay(&scripts, &staged.root, vec!["base.gd".to_owned()]);
-    assert!(
-        !extends_resource(&mut surfaces, "Base"),
-        "the overlay wins by class_name"
-    );
-    assert!(
-        !extends_resource(&mut surfaces, "res://base.gd"),
-        "the overlay wins by path"
-    );
-    assert!(
-        extends_resource(&mut surfaces, "res://z_old.gd"),
-        "scripts the overlay leaves keep their surface"
+    assert_extends_resource(
+        &mut surfaces,
+        &[
+            ("Base", false, "the overlay wins by class_name"),
+            ("res://base.gd", false, "the overlay wins by path"),
+            (
+                "res://z_old.gd",
+                true,
+                "scripts the overlay leaves keep their surface",
+            ),
+        ],
     );
 
     // Only a vacant path accepts a new Resource parent.
@@ -104,8 +104,28 @@ fn overlay_wins_by_path_and_class_and_dangling_links_are_skipped() {
             ..Surface::default()
         });
     }
-    assert!(extends_resource(&mut surfaces, "res://dangling.gd"));
-    assert!(!extends_resource(&mut surfaces, "res://other.gd"));
+    assert_extends_resource(
+        &mut surfaces,
+        &[
+            (
+                "res://dangling.gd",
+                true,
+                "a dangling link leaves its path vacant",
+            ),
+            ("res://other.gd", false, "other.gd keeps its Node surface"),
+        ],
+    );
+}
+
+/// For each `(parent, extends, why)`, whether a script extending `parent` is excluded as a Resource.
+fn assert_extends_resource(surfaces: &mut Surfaces, cases: &[(&str, bool, &str)]) {
+    for &(parent, extends, why) in cases {
+        assert_eq!(
+            extends_resource(surfaces, parent),
+            extends,
+            "{parent}: {why}"
+        );
+    }
 }
 
 #[test]

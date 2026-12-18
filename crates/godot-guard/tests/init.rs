@@ -7,7 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
-use common::Repo;
+use common::{Repo, Run};
 use godot_guard::config::{Config, TestScript};
 use godot_guard::scaffold::TEMPLATES;
 
@@ -38,12 +38,17 @@ fn read(root: &Path, name: &str) -> String {
     fs::read_to_string(root.join(name)).unwrap()
 }
 
-#[test]
-fn scaffolds_everything_once() {
+/// `init_repo` after a successful `init`, and that run.
+fn initialized() -> (Repo, Run) {
     let repo = init_repo();
     let run = repo.run(&["init"]);
     assert_eq!(run.status, 0, "{run:?}");
-    let root = &repo.root;
+    (repo, run)
+}
+
+#[test]
+fn init_lists_the_repos_test_runner_and_no_test_commands() {
+    let (repo, _) = initialized();
     assert_eq!(
         repo.config().gate.tests,
         [TestScript {
@@ -52,22 +57,38 @@ fn scaffolds_everything_once() {
         }]
     );
     assert!(repo.config().gate.test_commands.is_empty());
+}
+
+#[test]
+fn init_writes_an_executable_hook_and_the_workflow() {
+    let (repo, run) = initialized();
+    let root = &repo.root;
     let hook = root.join(".githooks/pre-commit");
     assert_ne!(fs::metadata(&hook).unwrap().permissions().mode() & 0o111, 0);
     assert!(read(root, ".githooks/pre-commit").contains("gate --fast --staged"));
     assert!(read(root, ".github/workflows/quality.yml").contains("version: 4.7.1"));
-    assert_eq!(
-        read(root, "tools/requirements-lint.txt"),
-        "gdtoolkit==4.5.0\n"
-    );
-    assert!(!run.stdout.contains("requirements-lint"), "{run:?}");
     assert!(
         run.stdout.contains("wrote .github/workflows/quality.yml"),
         "{run:?}"
     );
+}
+
+#[test]
+fn init_keeps_an_existing_requirements_file() {
+    let (repo, run) = initialized();
+    assert_eq!(
+        read(&repo.root, "tools/requirements-lint.txt"),
+        "gdtoolkit==4.5.0\n"
+    );
+    assert!(!run.stdout.contains("requirements-lint"), "{run:?}");
+}
+
+#[test]
+fn init_points_git_at_the_hooks() {
+    let (repo, run) = initialized();
     let hooks = Command::new("git")
         .args(["config", "core.hooksPath"])
-        .current_dir(root)
+        .current_dir(&repo.root)
         .output()
         .unwrap();
     assert_eq!(String::from_utf8_lossy(&hooks.stdout).trim(), ".githooks");
@@ -76,47 +97,56 @@ fn scaffolds_everything_once() {
             .contains("ran git config core.hooksPath .githooks"),
         "{run:?}"
     );
+}
+
+#[test]
+fn init_again_skips_everything_it_wrote() {
+    let (repo, _) = initialized();
     let again = repo.run(&["init"]);
     assert_eq!(again.stdout.matches("skipped").count(), 4, "{again:?}");
 }
 
+/// Pattern and Gate have no PartialEq, so compare the Debug form of each key.
+fn unequatable_keys(config: &Config) -> String {
+    format!(
+        "{:?} {:?} {:?}",
+        config.exclude, config.boundaries, config.gate
+    )
+}
+
 #[test]
 fn scaffolded_config_matches_the_loader_defaults() {
-    let repo = init_repo();
-    assert_eq!(repo.run(&["init"]).status, 0);
+    let (repo, _) = initialized();
     let scaffolded = repo.config();
     let mut defaults = Config::new(repo.root.clone());
     // The one deliberate difference: init lists the repo's run_tests.gd under gate.tests.
     defaults.gate.tests = scaffolded.gate.tests.clone();
-    // Pattern and Gate have no PartialEq, so compare the Debug form of each key.
-    let debug = |config: &Config| {
-        format!(
-            "{:?} {:?} {:?}",
-            config.exclude, config.boundaries, config.gate
+    let keys = |config: &Config| {
+        (
+            config.paths.clone(),
+            config.limits.clone(),
+            config.rules.clone(),
+            config.relaxed_warnings.clone(),
+            unequatable_keys(config),
         )
     };
-    assert_eq!(scaffolded.paths, defaults.paths);
-    assert_eq!(scaffolded.limits, defaults.limits);
-    assert_eq!(scaffolded.rules, defaults.rules);
-    assert_eq!(scaffolded.relaxed_warnings, defaults.relaxed_warnings);
-    assert_eq!(debug(&scaffolded), debug(&defaults));
+    assert_eq!(keys(&scaffolded), keys(&defaults));
 }
 
 #[test]
 fn ci_installs_the_release_binary_without_python() {
-    let repo = init_repo();
-    assert_eq!(repo.run(&["init"]).status, 0);
+    let (repo, _) = initialized();
     let workflow = read(&repo.root, ".github/workflows/quality.yml");
     let url = format!(
         "https://github.com/PedroNavHur/godot-guard/releases/download/v{}/godot-guard-x86_64-unknown-linux-gnu.tar.gz",
         env!("CARGO_PKG_VERSION")
     );
-    assert!(workflow.contains(&url), "{workflow}");
-    assert!(workflow.contains("run: godot-guard gate"), "{workflow}");
-    assert!(!workflow.contains("pip"), "{workflow}");
-    assert!(!workflow.contains("python"), "{workflow}");
-    assert!(!workflow.contains("{version}"), "{workflow}");
-    assert!(!workflow.contains("{godot_version}"), "{workflow}");
+    for wanted in [url.as_str(), "run: godot-guard gate"] {
+        assert!(workflow.contains(wanted), "{wanted}: {workflow}");
+    }
+    for unwanted in ["pip", "python", "{version}", "{godot_version}"] {
+        assert!(!workflow.contains(unwanted), "{unwanted}: {workflow}");
+    }
 }
 
 #[test]

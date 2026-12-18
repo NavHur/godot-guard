@@ -12,6 +12,16 @@ use common::Repo;
 use common::shim::{CLEAN, Shim, git};
 use regex::Regex;
 
+/// The analyzer copy that `call` ran, which must lint `res://scripts` and `res://` without `addons`.
+fn analyzer_copy(call: &str, root: &str) -> String {
+    let analyzer = Regex::new(&format!(
+        r"^godot --headless --path {} --script (/\S+/analyze_scripts\.gd) -- --root res://scripts --root res:// --exclude addons/\*\*$",
+        regex::escape(root)
+    ))
+    .unwrap();
+    analyzer.captures(call).unwrap_or_else(|| panic!("{call}"))[1].to_owned()
+}
+
 #[test]
 fn runs_every_step_in_order() {
     let shim = Shim::new();
@@ -22,34 +32,23 @@ fn runs_every_step_in_order() {
     );
     let run = shim.run(&["gate"]);
     assert_eq!(run.status, 0, "{run:?}");
-    let root = shim.repo.root.display();
+    let root = shim.repo.root.display().to_string();
     let calls = shim.calls();
     assert_eq!(calls.len(), 5, "{calls:?}");
-    assert_eq!(calls[0], "step");
-    assert_eq!(
-        calls[1],
-        format!("godot --headless --path {root} --editor --quit")
-    );
-    let analyzer = Regex::new(&format!(
-        r"^godot --headless --path {} --script (/\S+/analyze_scripts\.gd) -- --root res://scripts --root res:// --exclude addons/\*\*$",
-        regex::escape(&root.to_string())
-    ))
-    .unwrap();
-    let script = analyzer
-        .captures(&calls[2])
-        .unwrap_or_else(|| panic!("{}", calls[2]))[1]
-        .to_owned();
+    let script = analyzer_copy(&calls[2], &root);
     assert!(
         !Path::new(&script).exists(),
         "the analyzer copy outlived the gate"
     );
     assert_eq!(
-        calls[3],
-        format!("godot --headless --path {root} --script res://tests/run_tests.gd")
-    );
-    assert_eq!(
-        calls[4],
-        format!("godot --headless --path {root} --quit-after 3")
+        [&calls[0], &calls[1], &calls[3], &calls[4]],
+        [
+            "step".to_owned(),
+            format!("godot --headless --path {root} --editor --quit"),
+            format!("godot --headless --path {root} --script res://tests/run_tests.gd"),
+            format!("godot --headless --path {root} --quit-after 3"),
+        ]
+        .each_ref()
     );
 }
 
@@ -332,26 +331,28 @@ fn the_analyzer_under_a_real_godot() {
         );
         repo.run(&args.iter().map(String::as_str).collect::<Vec<_>>())
     };
-    let run = analyze(&["res://a.gd"]);
-    assert_eq!(run.status, 0, "{run:?}");
-    assert!(
-        run.stdout.contains("Analyzed 1 scripts, 0 failed to load."),
-        "{run:?}"
-    );
-    let run = analyze(&["res://missing", "res://a.gd"]);
-    assert_eq!(run.status, 1, "{run:?}");
-    assert!(
-        run.stdout
-            .contains("ANALYZER: root res://missing does not exist"),
-        "{run:?}"
-    );
-    let run = analyze(&["res://empty"]);
-    assert_eq!(run.status, 1, "{run:?}");
-    assert!(
-        run.stdout
-            .contains("ANALYZER: no scripts under res://empty"),
-        "{run:?}"
-    );
+    let cases = [
+        (
+            &["res://a.gd"][..],
+            0,
+            "Analyzed 1 scripts, 0 failed to load.",
+        ),
+        (
+            &["res://missing", "res://a.gd"],
+            1,
+            "ANALYZER: root res://missing does not exist",
+        ),
+        (
+            &["res://empty"],
+            1,
+            "ANALYZER: no scripts under res://empty",
+        ),
+    ];
+    for (roots, status, message) in cases {
+        let run = analyze(roots);
+        assert_eq!(run.status, status, "{run:?}");
+        assert!(run.stdout.contains(message), "{run:?}");
+    }
 }
 
 /// A command that needs `$XDG_DATA_HOME` to be a directory and logs it.
@@ -413,6 +414,11 @@ fn parallel_test_commands_run_after_the_import_with_a_fresh_data_dir() {
         .iter()
         .find_map(|call| call.strip_prefix("command "))
         .unwrap_or_else(|| panic!("{calls:?}"));
+    assert_fresh_data_dir(command, &inherited);
+}
+
+/// `command` ran under its own `godot-guard-` data dir, not `inherited`, and the step removed it.
+fn assert_fresh_data_dir(command: &str, inherited: &str) {
     let data = Path::new(command);
     assert_ne!(command, inherited);
     assert!(

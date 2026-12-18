@@ -204,15 +204,25 @@ fn gate_jobs_is_a_count_or_auto() {
     );
 }
 
+/// A gate section that sets every setting away from its default.
+const EVERY_GATE_SETTING: &str = concat!(
+    "gate:\n  format: false\n  lint: false\n  import: false\n  analyzer: false\n  jobs: 2\n",
+    "  steps: [make]\n  tests: [t.gd]\n  test-commands: [pytest]\n  smoke: [--quit]\n",
+);
+
 #[test]
-fn every_gate_setting_is_read() {
-    let text = concat!(
-        "gate:\n  format: false\n  lint: false\n  import: false\n  analyzer: false\n  jobs: 2\n",
-        "  steps: [make]\n  tests: [t.gd]\n  test-commands: [pytest]\n  smoke: [--quit]\n",
+fn every_gate_switch_and_the_job_count_are_read() {
+    let gate = repo(&[], Some(EVERY_GATE_SETTING)).config().gate;
+    assert_eq!(
+        [gate.format, gate.lint, gate.import, gate.analyzer],
+        [false; 4]
     );
-    let gate = repo(&[], Some(text)).config().gate;
-    assert!(!(gate.format || gate.lint || gate.import || gate.analyzer));
     assert_eq!(gate.jobs, Jobs::Count(2));
+}
+
+#[test]
+fn every_gate_list_is_read() {
+    let gate = repo(&[], Some(EVERY_GATE_SETTING)).config().gate;
     assert_eq!(gate.steps, ["make"]);
     assert_eq!(gate.test_commands, ["pytest"]);
     assert_eq!(gate.smoke, ["--quit"]);
