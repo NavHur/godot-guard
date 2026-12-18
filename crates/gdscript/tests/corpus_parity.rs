@@ -21,6 +21,14 @@ fn corpus_matches_gdtoolkit() {
         return;
     };
     let corpus = PathBuf::from(corpus);
+    let files = corpus_files(&corpus);
+    let dumps = oracle_dumps(&corpus, &files);
+    let failures = compare_dumps(&dumps);
+    assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+}
+
+/// Every `.gd` file, sorted, under GG_PARITY_DIRS or else the corpus directories.
+fn corpus_files(corpus: &Path) -> Vec<PathBuf> {
     let dirs: Vec<PathBuf> = match std::env::var("GG_PARITY_DIRS") {
         Ok(dirs) => dirs.split(':').map(PathBuf::from).collect(),
         Err(_) => CORPUS_DIRS.iter().map(|dir| corpus.join(dir)).collect(),
@@ -31,11 +39,14 @@ fn corpus_matches_gdtoolkit() {
     }
     files.sort();
     assert!(!files.is_empty(), "no .gd files under {}", corpus.display());
+    files
+}
 
-    let dumps = oracle_dumps(&corpus, &files);
+/// Compares each dump with our parser, prints the tally, and returns the differences.
+fn compare_dumps(dumps: &[Dump]) -> Vec<String> {
     let mut failures = Vec::new();
     let (mut parsed, mut rejected) = (0, 0);
-    for dump in &dumps {
+    for dump in dumps {
         match common::compare(dump, Path::new("/")) {
             Ok(true) => parsed += 1,
             Ok(false) => rejected += 1,
@@ -47,7 +58,7 @@ fn corpus_matches_gdtoolkit() {
         dumps.len(),
         failures.len()
     );
-    assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+    failures
 }
 
 fn collect_gd(dir: &Path, files: &mut Vec<PathBuf>) {
