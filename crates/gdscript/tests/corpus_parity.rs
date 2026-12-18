@@ -1,7 +1,7 @@
 //! Differential test against gdtoolkit: every `.gd` file in the corpus parses to the oracle's trees, or is
 //! rejected at the oracle's line. Reads the corpus from GG_CORPUS and skips when it is unset; runs
 //! `tools/oracle/dump_tree.py` with the corpus's oracle venv (or GG_ORACLE_PYTHON). GG_PARITY_DIRS, a
-//! path list, replaces the corpus directories, for mutants from `tools/gdscript/mutate_corpus.py`.
+//! `:`-separated list, replaces the corpus directories, for mutants from `tools/gdscript/mutate_corpus.py`.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -29,9 +29,9 @@ fn corpus_matches_gdtoolkit() {
 
 /// Every `.gd` file, sorted, under GG_PARITY_DIRS or else the corpus directories.
 fn corpus_files(corpus: &Path) -> Vec<PathBuf> {
-    let dirs: Vec<PathBuf> = match std::env::var_os("GG_PARITY_DIRS") {
-        Some(dirs) => std::env::split_paths(&dirs).collect(),
-        None => CORPUS_DIRS.iter().map(|dir| corpus.join(dir)).collect(),
+    let dirs: Vec<PathBuf> = match std::env::var("GG_PARITY_DIRS") {
+        Ok(dirs) => dirs.split(':').map(PathBuf::from).collect(),
+        Err(_) => CORPUS_DIRS.iter().map(|dir| corpus.join(dir)).collect(),
     };
     let mut files = Vec::new();
     for dir in &dirs {

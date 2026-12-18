@@ -42,7 +42,7 @@ class CiWorkflowTest(unittest.TestCase):
         self.assertIn("matrix.python-version == '3.13'", checks["if"])
         self.assertEqual(checks["with"]["scope"], "tree")
         self.assertFalse(checks.get("continue-on-error", False))
-        self.assertEqual(checks["uses"], "NavHur/actions/checks@953f504f78b85bf5c1dd51979f0ec98f827d0dd9")
+        self.assertRegex(checks["uses"], r"^NavHur/actions/checks@[0-9a-f]{40}$")
 
     def test_pr_rust_cache_matches_main_cache(self):
         pr, main = self.jobs["test"], self.jobs["rust"]

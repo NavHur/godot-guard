@@ -284,9 +284,9 @@ Check out the commit being pushed with no tracked or untracked changes before pu
 CI (`.github/workflows/ci.yml`) runs on ready pull requests and each push to main. Both required
 checks, `test (3.9)` and `test (3.13)`, run the Python suite. The 3.13 check also runs file size and
 complexity (`NavHur/actions/checks`), ruff, ty, and on PRs, `cargo fmt --check` and clippy when Rust
-changes. Main also runs the full Rust job with `cargo test`. Both pre-push and CI check Rust when
-`clippy.toml` changes. They also treat the shared
-analyzer and generated hook templates in `src/godot_guard/` as Rust inputs because the binary embeds them.
+changes. Main also runs the full Rust job with `cargo test`. Both pre-push and CI treat `clippy.toml`, the
+shared analyzer, and the generated hook templates in `src/godot_guard/` as Rust inputs, because the binary
+embeds the latter two.
 
 The Rust workspace is in `crates/`; [docs/rust-port.md](docs/rust-port.md)
 maps its crates, the parity tests, and releasing. The Python package in `src/`
