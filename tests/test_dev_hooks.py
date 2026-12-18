@@ -255,6 +255,7 @@ class DevHookTest(unittest.TestCase):
         self.commit()
         self.assert_passed(self.push(self.base))
         self.assertEqual(self.calls()[-1], "cargo test --all-features")
+        self.assertNotIn("python3 -m unittest", self.calls())
 
     def test_pre_push_runs_both_suites_for_shared_assets(self):
         base = self.base
