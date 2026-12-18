@@ -29,7 +29,6 @@ class CiWorkflowTest(unittest.TestCase):
         commands = {step.get("run"): step for step in test["steps"]}
         self.assertIn("python -m unittest", commands)
         for command in (
-            "python3 tools/check_complexity.py",
             ".venv/bin/ruff format --check .",
             ".venv/bin/ruff check .",
             ".venv/bin/ty check",
@@ -41,6 +40,7 @@ class CiWorkflowTest(unittest.TestCase):
                 self.assertFalse(commands[command].get("continue-on-error", False))
         checks = next(step for step in test["steps"] if step.get("uses", "").startswith("NavHur/actions/checks@"))
         self.assertIn("matrix.python-version == '3.13'", checks["if"])
+        self.assertEqual(checks["with"]["scope"], "tree")
 
     def test_pr_rust_cache_matches_main_cache(self):
         pr, main = self.jobs["test"], self.jobs["rust"]
