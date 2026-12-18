@@ -17,3 +17,6 @@ serde = { version = "1", optional = true }
 [dev-dependencies]
 # The parity tests read oracle dumps.
 gdscript = { path = ".", features = ["oracle"] }
+
+[lints]
+workspace = true

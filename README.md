@@ -303,4 +303,5 @@ scripts (`GODOT_GUARD_PBP_SCRIPTS` overrides their location).
 CI's `test (3.13)` job checks every tracked Python, Rust, and GDScript function
 against cognitive 6 / cyclomatic 18 with `NavHur/actions/checks` (`scope: tree`).
 The five deliberately invalid parser fixtures are reported as `UNPARSED`.
+Clippy's `cognitive_complexity` also runs at 6 (`clippy.toml`, `[workspace.lints]`).
 These limits apply to this repository's code, not the defaults offered to users.
