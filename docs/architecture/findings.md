@@ -1,0 +1,28 @@
+# godot-guard architecture findings
+
+Reviewed 2026-12-19 on main at `1afef7c67bb4edbf32d3b02ea4074af79f7c09c2`.
+
+## New on 2026-12-19
+
+- **Keep temporary directory settings out of staged formatting (Strong, open).** A staged script passed with no project formatter config. Adding only a .gdformatrc with use_spaces set to 4 under TMPDIR made the staged check fail. The identical working-tree file still passed. The formatter searches upward from the temporary snapshot. Give the formatter selected paths and a configuration root, as lint already does. Resolve project defaults before reading snapshot files. Run both checks on the same tab-indented script with an unrelated temporary config, then repeat with an explicit project config. (crates/godot-guard/src/sources.rs, crates/godot-guard/src/gate.rs, crates/gdformat/src/cli.rs)
+
+- **Decide once what an empty Scope must check (Worth exploring, open).** The staged gate chooses whether to export the Baseline, the fast gate decides whether to run checks without scripts, and Judge decides whether entries are forbidden. A shortcut at either gate can skip debt checks. Choose between no work, Baseline only and script checks before choosing Sources. Cover an empty named subset and a Baseline-only commit with forbidden entries and an unrelated unreadable script. Existing tests already cover the staged debt case. (crates/godot-guard/src/gate.rs, crates/godot-guard/src/baseline.rs)
+
+## Earlier findings
+
+### December 19 follow-up
+
+- **Where the gate reads scripts (partly resolved).** Worth exploring November 29 and December 5, Strong top pick December 12. #65 replaced the pointer comparison and temporary Config convention with explicit Working tree and Snapshot variants in Sources. Sources also builds the staged Resource map. One difference remains open. Only `check_step` applies `Scope.existing_in` to a subset. Format and lint still receive the original list.
+- **YAML 1.1 loading (Strong, open).** Speculative November 29, possibly resolved December 5, reopened December 12. The two loaders still parse sexagesimal integers differently. In `pycompat/src/yaml.rs` the fold multiplies by 60 and adds directly. In `godot-guard/src/yaml.rs` it uses checked arithmetic. The potential overflow was identified by inspection.
+- **Gate steps and Godot invocation (Worth exploring December 5 and 12, open).** The phase still depends on the display name equalling “import”. Keep phase and arguments together so tests can inspect planned invocations without launching a fake Godot process.
+- **Stopping child processes (Worth exploring December 12, open).** Three earlier fixes touched `tools.rs`. It owns process and temporary-directory cleanup while `schedule.rs` participates in signal handling. Keep cancellation and cleanup together.
+- **Configuration keys (Worth exploring December 12, open).** A new key still needs coordinated changes to names, defaults, validation and the generated template. Derive these from one declaration.
+- **Parse a script once (Speculative November 29, possibly resolved December 5, reopened December 12).** Format, lint and rule checks still have separate parsing paths. Before sharing a parse, check the compatibility and module boundaries in `docs/rust-port.md`.
+
+### Earlier findings
+
+- **Rule catalogue and levels.** Strong top pick November 29 after seven facts were spread across six tables and a misspelling could panic. Partly done December 5, with level resolution still the Strong top pick because defaults and off filters were scattered. Possibly resolved December 12 after #61. Rule names, defaults and advisory status now come from the catalogue.
+- **Baseline item identity (Strong December 5, possibly resolved December 12 after #61).** Four sites built items by hand and different modules joined and split path and function names. Rule now supplies `item_key` and `item_path`.
+- **Script selection (Strong November 29, likely resolved December 5).** Three callers interpreted missing or empty lists differently and the gate selected twice. Selection now resolves requests to a Scope.
+- **Resource map (Worth exploring November 29, possibly resolved December 5).** Resource ancestry and the interface checks needed one owner. Sources now supplies the staged overlay to Surfaces.
+- **Test checks through their interface (Speculative December 5, possibly resolved December 12).** Earlier tests called Surfaces and rule analysis directly. Integration tests now exercise the command’s reported status and diagnostics.
