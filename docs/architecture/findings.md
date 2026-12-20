@@ -4,7 +4,11 @@ Reviewed 2026-12-19 on main at `1afef7c67bb4edbf32d3b02ea4074af79f7c09c2`.
 
 ## New on 2026-12-19
 
-- **Keep temporary directory settings out of staged formatting (Strong, open).**
+- **Keep temporary directory settings out of staged formatting (Strong,
+  resolved December 20, #73).** The gate's format step now passes the
+  Snapshot's paths and the project root to `gdformat::cli::check_paths`, as
+  lint passes `Roots`, and the Snapshot no longer copies a formatter config.
+  The original finding follows.
   A staged script passed with no project formatter config. Adding only a
   .gdformatrc with use_spaces set to 4 under TMPDIR made the staged check fail.
   The identical working-tree file still passed. The formatter searches upward

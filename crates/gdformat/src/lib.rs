@@ -26,6 +26,7 @@ mod parse;
 mod property;
 mod safety_checks;
 mod statement_utils;
+mod summary;
 mod types;
 mod var_statement;
 

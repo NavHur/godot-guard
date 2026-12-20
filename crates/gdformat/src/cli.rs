@@ -19,6 +19,7 @@ use crate::config::{CONFIG_FILE_NAME, Config, DEFAULT_CONFIG_YAML, find_config_f
 use crate::formatter::format_code;
 use crate::parse::parse_code;
 use crate::safety_checks::{ParsedCode, SafetyError, SafetyViolation, check_formatting_safety};
+use crate::summary::{Summary, check_summary, format_summary};
 
 /// The options that change what gdformat writes, resolved from the command line and the config.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,52 +117,6 @@ pub fn format_file(code: &str, options: &Options, file_path: &str) -> FileFormat
     )
 }
 
-/// `"s"` unless there is exactly one.
-fn plural(count: usize) -> &'static str {
-    if count == 1 { "" } else { "s" }
-}
-
-/// What `--check` prints after the files, and its exit status.
-pub fn check_summary(files: usize, formattable: usize, failed: usize) -> Summary {
-    if formattable == 0 {
-        return Summary {
-            stdout: format!("{files} file{} would be left unchanged\n", plural(files)),
-            stderr: String::new(),
-            exit_status: i32::from(failed != 0),
-        };
-    }
-    let left_unchanged = files - formattable;
-    Summary {
-        stdout: String::new(),
-        stderr: format!(
-            "{formattable} file{} would be reformatted, {left_unchanged} file{} would be left unchanged.\n",
-            plural(formattable),
-            plural(left_unchanged)
-        ),
-        exit_status: 1,
-    }
-}
-
-/// What formatting in place prints after the files, and its exit status.
-pub fn format_summary(files: usize, reformatted: usize, failed: usize) -> Summary {
-    let left_unchanged = files - reformatted;
-    Summary {
-        stdout: format!(
-            "{reformatted} file{} reformatted, {left_unchanged} file{} left unchanged.\n",
-            plural(reformatted),
-            plural(left_unchanged)
-        ),
-        stderr: String::new(),
-        exit_status: i32::from(failed != 0),
-    }
-}
-
-pub struct Summary {
-    pub stdout: String,
-    pub stderr: String,
-    pub exit_status: i32,
-}
-
 pub struct Io<'a> {
     pub stdin: &'a mut dyn Read,
     pub stdout: &'a mut dyn Write,
@@ -178,17 +133,45 @@ pub fn run(args: &[String], cwd: &Path, io: &mut Io) -> io::Result<i32> {
     if let Some(status) = status_without_formatting(&arguments, cwd, io) {
         return Ok(status);
     }
-    let config = match load_config(find_config_file(cwd).as_deref()) {
+    let roots = Roots {
+        scripts: cwd,
+        config: cwd,
+    };
+    format_paths(&arguments, roots, io)
+}
+
+/// Where gdformat reads the scripts, and where its config search starts. They differ for a temporary
+/// snapshot of the scripts, whose config is the project's, not one found above the snapshot.
+pub struct Roots<'a> {
+    pub scripts: &'a Path,
+    pub config: &'a Path,
+}
+
+/// `gdformat --check PATHS`: the paths read below `roots.scripts`, with the config found from
+/// `roots.config`; returns the exit status, or the error writing to stdout.
+pub fn check_paths(paths: &[String], roots: Roots<'_>, io: &mut Io) -> io::Result<i32> {
+    let arguments = Arguments {
+        paths: paths.to_vec(),
+        check: true,
+        ..Arguments::default()
+    };
+    format_paths(&arguments, roots, io)
+}
+
+/// Load the config, then format or check the paths `arguments` names.
+fn format_paths(arguments: &Arguments, roots: Roots<'_>, io: &mut Io) -> io::Result<i32> {
+    let config = match load_config(find_config_file(roots.config).as_deref()) {
         Ok(config) => config,
         Err(error) => {
             let _ = writeln!(io.stderr, "gdformat: cannot read the config: {error}");
             return Ok(1);
         }
     };
-    let options = resolve_options(&arguments, &config);
+    let cwd = roots.scripts;
+    let options = resolve_options(arguments, &config);
     let files = find_gd_files_from_paths(&arguments.paths, &config.excluded_directories, cwd);
     let outcome = catch_unwind(AssertUnwindSafe(|| {
-        format_inputs(&files, &arguments, &options, cwd, io)
+        format_inputs(&files, arguments, &options, cwd, io)
     }));
     let status = outcome.unwrap_or_else(|panic| Ok(report_crash(&*panic, io)))?;
     io.stdout.flush()?;

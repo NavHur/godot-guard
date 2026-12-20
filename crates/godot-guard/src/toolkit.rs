@@ -146,6 +146,31 @@ pub fn gdformat(args: &[String], root: &Path, echo: Option<Echo>) -> Result<i32>
     .map_err(|e| Failure::crash("writing gdformat's output", e))
 }
 
+/// `gdformat --check` over selected scripts read below `scripts`, with the config gdformat finds from
+/// `config`, the working project's root.
+pub fn gdformat_check(
+    paths: &[String],
+    scripts: &Path,
+    config: &Path,
+    echo: Option<Echo>,
+) -> Result<i32> {
+    if paths.is_empty() {
+        return Ok(0);
+    }
+    streams(echo, |stdout, stderr| {
+        gdformat::cli::check_paths(
+            paths,
+            gdformat::cli::Roots { scripts, config },
+            &mut gdformat::cli::Io {
+                stdin: &mut io::empty(),
+                stdout,
+                stderr,
+            },
+        )
+    })
+    .map_err(|e| Failure::crash("writing gdformat's output", e))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
