@@ -246,7 +246,7 @@ pub fn scanned_files(config: &Config) -> Result<Vec<String>> {
 
 fn scan(config: &Config, start: &Path) -> Result<Vec<String>> {
     let mut found = Vec::new();
-    walk(&config.root, start, &mut found, Some(config))?;
+    walk(&config.root, start, &mut found, Walk::Scan(config))?;
     found.retain(|path| is_scanned(config, path));
     Ok(found)
 }
@@ -266,18 +266,60 @@ fn hidden(relative: &str) -> bool {
 /// readers report the error.
 pub fn walk_scripts(root: &Path, start: &Path) -> Vec<String> {
     let mut found = Vec::new();
-    walk(root, start, &mut found, None).expect("Resource discovery skips unreadable directories");
+    walk(root, start, &mut found, Walk::Discover)
+        .expect("Resource discovery tolerates every error");
     found
 }
 
-fn walk(root: &Path, start: &Path, found: &mut Vec<String>, scope: Option<&Config>) -> Result<()> {
+/// What a walk is for: `Discover` lists every script and tolerates unreadable entries, while `Scan`
+/// prunes the config's excluded directories and fails on them.
+#[derive(Clone, Copy)]
+enum Walk<'a> {
+    Discover,
+    Scan(&'a Config),
+}
+
+impl Walk<'_> {
+    fn tolerate(self, error: std::io::Error, at: &dyn std::fmt::Display) -> Result<()> {
+        match self {
+            Walk::Discover => Ok(()),
+            Walk::Scan(_) => Err(Failure::crash(at, error)),
+        }
+    }
+
+    /// An inaccessible script is kept for its reader to report. Without an extension the argument is
+    /// taken for a directory behind a parent that cannot be searched, which fails a scan; other
+    /// names, such as `notes.txt`, are ignored.
+    fn inaccessible(
+        self,
+        root: &Path,
+        start: &Path,
+        error: std::io::Error,
+        found: &mut Vec<String>,
+    ) -> Result<()> {
+        let relative = relative_posix(root, start);
+        if is_script(&relative) {
+            found.push(relative);
+            Ok(())
+        } else if start.extension().is_none() {
+            self.tolerate(error, &start.display())
+        } else {
+            Ok(())
+        }
+    }
+
+    fn prunes(self, root: &Path, child: &Path) -> bool {
+        matches!(self, Walk::Scan(config)
+            if skip_reason(config, &relative_posix(root, child), true).is_some())
+    }
+}
+
+fn walk(root: &Path, start: &Path, found: &mut Vec<String>, scope: Walk) -> Result<()> {
     match start.metadata() {
         Ok(meta) if meta.is_dir() => walk_directory(root, start, found, scope)?,
         Ok(meta) if meta.is_file() => found.push(relative_posix(root, start)),
         Err(error) if is_missing(&error) => {}
-        Err(_) if is_script(&relative_posix(root, start)) => {
-            found.push(relative_posix(root, start))
-        }
+        Err(error) => scope.inaccessible(root, start, error, found)?,
         _ => {}
     }
     Ok(())
@@ -287,14 +329,12 @@ fn walk_directory(
     root: &Path,
     directory: &Path,
     found: &mut Vec<String>,
-    scope: Option<&Config>,
+    scope: Walk,
 ) -> Result<()> {
     let subdirectories = list_scripts(root, directory, found, scope)?;
     for name in subdirectories {
         let child = directory.join(name);
-        if scope.is_some_and(|config| {
-            skip_reason(config, &relative_posix(root, &child), true).is_some()
-        }) {
+        if scope.prunes(root, &child) {
             continue;
         }
         walk_directory(root, &child, found, scope)?;
@@ -306,20 +346,21 @@ fn list_scripts(
     root: &Path,
     directory: &Path,
     found: &mut Vec<String>,
-    scope: Option<&Config>,
+    scope: Walk,
 ) -> Result<Vec<String>> {
-    let fail = |error| Failure::crash(directory.display(), error);
+    let at = directory.display();
     let listing = match fs::read_dir(directory) {
         Ok(listing) => listing,
-        Err(_) if scope.is_none() => return Ok(Vec::new()),
-        Err(error) => return Err(fail(error)),
+        Err(error) => return scope.tolerate(error, &at).map(|()| Vec::new()),
     };
     let mut subdirectories = Vec::new();
     for entry in listing {
         let entry = match entry {
             Ok(entry) => entry,
-            Err(_) if scope.is_none() => continue,
-            Err(error) => return Err(fail(error)),
+            Err(error) => {
+                scope.tolerate(error, &at)?;
+                continue;
+            }
         };
         subdirectories.extend(record_script_or_subdirectory(root, &entry, found));
     }

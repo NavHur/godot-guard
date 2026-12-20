@@ -503,6 +503,23 @@ fn fast_gate_skips_test_commands() {
 }
 
 #[test]
+fn directory_argument_behind_unsearchable_parent_fails_instead_of_selecting_nothing() {
+    use std::fs::{self, Permissions};
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = Repo::new(&[("scripts/locked/sub/real.gd", CLEAN)], None);
+    let locked = repo.root.join("scripts/locked");
+    fs::set_permissions(&locked, Permissions::from_mode(0o400)).unwrap();
+    if locked.join("sub").metadata().is_err() {
+        let sub = repo.path("scripts/locked/sub");
+        for args in [&["check", &sub][..], &["gate", "--fast", &sub]] {
+            assert_permission_error(repo.run(args), "scripts/locked/sub");
+        }
+    }
+    fs::set_permissions(&locked, Permissions::from_mode(0o700)).unwrap();
+}
+
+#[test]
 fn unreadable_directory_stops_selection_before_baseline_updates() {
     use std::fs::{self, Permissions};
     use std::os::unix::fs::PermissionsExt;
