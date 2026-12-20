@@ -178,6 +178,7 @@ fn fast_gate_expands_directories() {
 fn non_file_script_entries() -> (Repo, std::os::unix::net::UnixListener) {
     let repo = Repo::new(&[("scripts/ok.gd", CLEAN)], None);
     std::os::unix::fs::symlink("missing.gd", repo.root.join("scripts/dangling.gd")).unwrap();
+    std::os::unix::fs::symlink("loop.gd", repo.root.join("scripts/loop.gd")).unwrap();
     let socket =
         std::os::unix::net::UnixListener::bind(repo.root.join("scripts/socket.gd")).unwrap();
     (repo, socket)

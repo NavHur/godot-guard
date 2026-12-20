@@ -137,11 +137,12 @@ fn root_relative(config: &Config, name: &str) -> Option<String> {
         .map(|ancestor| relative_posix(ancestor, &path))
 }
 
+/// A target that is absent or unreachable through a link loop (`ELOOP`, not yet a stable `ErrorKind`).
 fn is_missing(error: std::io::Error) -> bool {
     matches!(
         error.kind(),
         std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
-    )
+    ) || error.raw_os_error() == Some(libc::ELOOP)
 }
 
 /// Scanned scripts at `relative`: the file itself, or every one below a directory.
@@ -262,8 +263,9 @@ fn hidden(relative: &str) -> bool {
 
 /// Repo-relative `.gd` files under `start`, skipping hidden directories. Files keep the directory's
 /// listing order and subdirectories are walked sorted, as `os.walk` with sorted subdirectories does;
-/// symlinked directories are listed but not entered. The Working tree Scope for format, lint and
-/// check skips dangling links and non-files such as sockets.
+/// symlinked directories are listed but not entered. Entries whose target is missing (dangling or
+/// looping links) or not a regular file are skipped; entries that cannot be inspected are kept so
+/// readers report the error.
 pub fn walk_scripts(root: &Path, start: &Path) -> Vec<String> {
     if start
         .metadata()

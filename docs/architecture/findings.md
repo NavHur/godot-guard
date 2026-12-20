@@ -35,7 +35,7 @@ Reviewed 2026-12-19 on main at `1afef7c67bb4edbf32d3b02ea4074af79f7c09c2`.
 
 - **Where the gate reads scripts (resolved December 20, #75).** Worth
   exploring November 29 and December 5, Strong top pick December 12. Selection
-  now drops `.gd` entries that are not files, so `Scope.existing_in` is gone
+  now drops `.gd` entries whose target is missing or not a file, so `Scope.existing_in` is gone
   and format, lint and check get one list. #65 had already replaced
   the pointer comparison and temporary Config convention with explicit
   Working tree and Snapshot variants in Sources.
