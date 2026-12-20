@@ -2,7 +2,7 @@
 //! of the selected staged scripts as they will be committed, exported from the git index.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::config::{BASELINE_NAME, Config};
 use crate::error::{Failure, Result};
@@ -31,7 +31,8 @@ impl<'a> Sources<'a> {
         Sources(Kind::WorkingTree(project))
     }
 
-    /// A temporary copy of the index's `chosen` scripts and baseline, plus the gdformat config.
+    /// A temporary copy of the index's `chosen` scripts and baseline. Format and lint find their
+    /// configs from the project's root, so nothing above the copy configures them.
     ///
     /// The baseline falls back to the working tree's when the index has none.
     pub fn snapshot(project: &'a Config, chosen: &[String]) -> Result<Sources<'a>> {
@@ -82,21 +83,6 @@ fn indexed(config: &Config, chosen: &[String]) -> Result<Vec<String>> {
         .collect())
 }
 
-fn nearest(start: &Path, names: &[&str]) -> Option<PathBuf> {
-    start
-        .ancestors()
-        .flat_map(|directory| names.iter().map(move |name| directory.join(name)))
-        .find(|p| p.is_file())
-}
-
-fn copy_format_config(source: &Path, target: &Path) -> Result<()> {
-    if let Some(found) = nearest(source, &["gdformatrc", ".gdformatrc"]) {
-        let to = target.join(found.file_name().expect("a config file"));
-        fs::copy(&found, &to).map_err(|e| Failure::crash(found.display(), e))?;
-    }
-    Ok(())
-}
-
 /// Export the index's `chosen` scripts and baseline into a temporary directory; the copy and the root
 /// in it that matches `config.root`.
 fn export(config: &Config, chosen: &[String]) -> Result<(Scratch, PathBuf)> {
@@ -127,7 +113,6 @@ fn export(config: &Config, chosen: &[String]) -> Result<(Scratch, PathBuf)> {
         Some(&listed.join("\0")),
     )?;
     fs::create_dir_all(&root).map_err(|e| Failure::crash(root.display(), e))?;
-    copy_format_config(&config.root, &root)?;
     let baseline = config.baseline_path();
     if !tracked.contains(&BASELINE_NAME) && baseline.is_file() {
         fs::copy(&baseline, root.join(BASELINE_NAME))

@@ -207,9 +207,10 @@ Run from anywhere inside the repo; the root is the nearest directory holding
     scans and file arguments read a symlinked script through its link.
     The index's content of the selected scripts and the index's baseline (the
     working tree's baseline when the index has none) are exported to a
-    temporary copy of the root with the project's gdformat config. gdlint
-    discovers its config from the original root. All three checks run on the copy and
-    paths print repo-relative. The Resource exclusion's
+    temporary directory. Only those scripts and the baseline are exported.
+    Both gdformat and gdlint start config discovery at the original project
+    root. All three checks run on the exported files and print repo-relative
+    paths. The Resource exclusion's
     `extends`/`class_name` map follows the index: it reads the working tree's
     copy of every other script in the index below the root (`git ls-files
     --recurse-submodules`, so submodule scripts count; hidden directories

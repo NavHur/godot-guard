@@ -17,15 +17,6 @@ use crate::tools::{self, Echo, Env, Scratch, run_godot, run_process};
 
 pub const ANALYZER: &str = include_str!("../../../src/godot_guard/data/analyze_scripts.gd");
 
-fn format_files(files: &[String], root: &Path, echo: Option<Echo>) -> Result<i32> {
-    if files.is_empty() {
-        return Ok(0);
-    }
-    let mut args = vec!["--check".to_owned()];
-    args.extend(toolkit::path_args(files));
-    toolkit::gdformat(&args, root, echo)
-}
-
 pub fn res_path(path: &str) -> String {
     if path == "." {
         "res://".into()
@@ -116,7 +107,7 @@ fn fast_steps<'a>(plan: &'a Plan<'a>) -> Vec<Step<'a>> {
         steps.push(Step::new(
             "format",
             Phase::Prepare,
-            Box::new(move |echo, _| format_files(files, root, echo)),
+            Box::new(move |echo, _| toolkit::gdformat_check(files, root, &plan.config.root, echo)),
         ));
     }
     if gate.lint {

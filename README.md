@@ -75,11 +75,13 @@ excluded directory stays skipped wherever it points.
 `gate --fast --staged` is the pre-commit hook: gdformat, gdlint, and `check` on
 the staged content of staged scripts (exported from the git index, so unstaged
 edits to them neither hide nor cause failures). Symlinked scripts are not
-supported there: a staged one fails the gate, so commit the real file. The
-Resource exclusion reads the other scripts in the index from the working tree,
-and the staged scripts' declarations win. `gate` is the pre-push hook and CI:
-format, lint, check, extra steps, editor import, analyzer, tests, test
-commands, and a smoke run, timed per step.
+supported there: a staged one fails the gate, so commit the real file.
+gdformat and gdlint read the project's configs, found from the project root,
+never one above the temporary export. The Resource exclusion reads the other
+scripts in the index from the working tree, and the staged scripts'
+declarations win. `gate` is the pre-push hook and CI: format, lint, check,
+extra steps, editor import, analyzer, tests, test commands, and a smoke run,
+timed per step.
 
 `gate.steps` and `gate.test-commands` are shell commands, each run as
 `/bin/sh -c COMMAND` from the repository root and named by the command. `steps`

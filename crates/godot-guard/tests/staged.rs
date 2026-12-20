@@ -109,6 +109,40 @@ fn without_a_gdlintrc_the_snapshot_lints_under_the_fleet_policy() {
     assert!(run.stdout.contains("== lint passed"), "{run:?}");
 }
 
+/// The staged and working-tree fast gates over a staged tab-indented script, run with a `.gdformatrc`
+/// asking for spaces in a temporary directory outside the project.
+fn gates_beside_a_temporary_format_config(shim: &Shim) -> [Run; 2] {
+    let tabbed = "extends Node\n\n\nfunc f() -> void:\n\tpass\n";
+    shim.stage("a.gd", tabbed, tabbed);
+    let temp = tempfile::tempdir().unwrap();
+    fs::write(temp.path().join(".gdformatrc"), "use_spaces: 4\n").unwrap();
+    let tmpdir = [("TMPDIR", temp.path().to_str().unwrap())];
+    [
+        &["gate", "--fast", "--staged"][..],
+        &["gate", "--fast", "a.gd"],
+    ]
+    .map(|args| shim.repo.run_in(&shim.repo.root, args, &tmpdir))
+}
+
+#[test]
+fn a_format_config_under_tmpdir_does_not_configure_the_snapshot() {
+    let shim = staged_content();
+    for run in gates_beside_a_temporary_format_config(&shim) {
+        assert_eq!(run.status, 0, "{run:?}");
+        assert!(run.stdout.contains("== format passed"), "{run:?}");
+    }
+}
+
+#[test]
+fn the_project_format_config_configures_the_snapshot() {
+    let shim = staged_content();
+    shim.repo.write(".gdformatrc", "use_spaces: 4\n");
+    for run in gates_beside_a_temporary_format_config(&shim) {
+        assert_eq!(run.status, 1, "{run:?}");
+        assert!(run.stderr.contains("would reformat a.gd"), "{run:?}");
+    }
+}
+
 #[test]
 fn valid_staged_content_passes_with_a_broken_working_copy() {
     let shim = staged_content();
