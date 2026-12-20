@@ -271,8 +271,8 @@ pub fn walk_scripts(root: &Path, start: &Path) -> Vec<String> {
     found
 }
 
-/// What a walk is for: `Discover` lists every script and tolerates unreadable entries, while `Scan`
-/// prunes the config's excluded directories and fails on them.
+/// What a walk is for: `Discover` lists every script and skips unreadable entries, while `Scan`
+/// prunes the config's excluded directories and fails on unreadable entries.
 #[derive(Clone, Copy)]
 enum Walk<'a> {
     Discover,
@@ -280,16 +280,15 @@ enum Walk<'a> {
 }
 
 impl Walk<'_> {
-    fn tolerate(self, error: std::io::Error, at: &dyn std::fmt::Display) -> Result<()> {
+    fn on_io_error(self, error: std::io::Error, at: &dyn std::fmt::Display) -> Result<()> {
         match self {
             Walk::Discover => Ok(()),
             Walk::Scan(_) => Err(Failure::crash(at, error)),
         }
     }
 
-    /// An inaccessible script is kept for its reader to report. Without an extension the argument is
-    /// taken for a directory behind a parent that cannot be searched, which fails a scan; other
-    /// names, such as `notes.txt`, are ignored.
+    /// An inaccessible script is kept for its reader to report. Any other inaccessible start may be
+    /// a directory behind a parent that cannot be searched, so a scan fails on it.
     fn inaccessible(
         self,
         root: &Path,
@@ -301,10 +300,8 @@ impl Walk<'_> {
         if is_script(&relative) {
             found.push(relative);
             Ok(())
-        } else if start.extension().is_none() {
-            self.tolerate(error, &start.display())
         } else {
-            Ok(())
+            self.on_io_error(error, &start.display())
         }
     }
 
@@ -351,14 +348,14 @@ fn list_scripts(
     let at = directory.display();
     let listing = match fs::read_dir(directory) {
         Ok(listing) => listing,
-        Err(error) => return scope.tolerate(error, &at).map(|()| Vec::new()),
+        Err(error) => return scope.on_io_error(error, &at).map(|()| Vec::new()),
     };
     let mut subdirectories = Vec::new();
     for entry in listing {
         let entry = match entry {
             Ok(entry) => entry,
             Err(error) => {
-                scope.tolerate(error, &at)?;
+                scope.on_io_error(error, &at)?;
                 continue;
             }
         };

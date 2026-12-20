@@ -507,13 +507,21 @@ fn directory_argument_behind_unsearchable_parent_fails_instead_of_selecting_noth
     use std::fs::{self, Permissions};
     use std::os::unix::fs::PermissionsExt;
 
-    let repo = Repo::new(&[("scripts/locked/sub/real.gd", CLEAN)], None);
+    let repo = Repo::new(
+        &[
+            ("scripts/locked/sub/real.gd", CLEAN),
+            ("scripts/locked/v1.2/real.gd", CLEAN),
+        ],
+        None,
+    );
     let locked = repo.root.join("scripts/locked");
     fs::set_permissions(&locked, Permissions::from_mode(0o400)).unwrap();
     if locked.join("sub").metadata().is_err() {
-        let sub = repo.path("scripts/locked/sub");
-        for args in [&["check", &sub][..], &["gate", "--fast", &sub]] {
-            assert_permission_error(repo.run(args), "scripts/locked/sub");
+        for dir in ["scripts/locked/sub", "scripts/locked/v1.2"] {
+            let dir_arg = repo.path(dir);
+            for args in [&["check", &dir_arg][..], &["gate", "--fast", &dir_arg]] {
+                assert_permission_error(repo.run(args), dir);
+            }
         }
     }
     fs::set_permissions(&locked, Permissions::from_mode(0o700)).unwrap();
@@ -537,10 +545,9 @@ fn unreadable_directory_stops_selection_before_baseline_updates() {
     let locked = repo.root.join("scripts/locked");
     fs::set_permissions(&locked, Permissions::from_mode(0o000)).unwrap();
     if locked.read_dir().is_err() {
-        let run = repo.run(&["check", &repo.path("scripts/locked/notes.txt")]);
-        assert_eq!(run.status, 0, "{run:?}");
         for args in [
             &["gate", "--fast"][..],
+            &["check", &repo.path("scripts/locked/notes.txt")],
             &["check", &repo.path("scripts/locked")],
             &["baseline"],
         ] {
