@@ -430,10 +430,10 @@ fn scalar(text: &str, tag: &str) -> Result<Value, String> {
         ))),
         "int" => yaml::construct_yaml_int(text)
             .map(Value::Int)
-            .ok_or_else(|| format!("invalid int {}", builtins::repr(text))),
+            .map_err(|_| format!("invalid int {}", builtins::repr(text))),
         "float" => yaml::construct_yaml_float(text)
             .map(Value::Float)
-            .ok_or_else(|| format!("invalid float {}", builtins::repr(text))),
+            .map_err(|_| format!("invalid float {}", builtins::repr(text))),
         "timestamp" => Ok(Value::Timestamp(text.to_owned())),
         _ => Err(unknown()),
     }
