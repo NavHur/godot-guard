@@ -173,11 +173,11 @@ fn paths_and_exclude_select_scripts() {
         Some("paths: [./scripts, addons]\nexclude: [scripts/gen]\n"),
     );
     assert_eq!(
-        selection::scanned_files(&chosen.config()),
+        selection::scanned_files(&chosen.config()).unwrap(),
         ["addons/x/c.gd", "scripts/a.gd"]
     );
     assert_eq!(
-        selection::scanned_files(&repo(&files, None).config()),
+        selection::scanned_files(&repo(&files, None).config()).unwrap(),
         ["other/d.gd", "scripts/a.gd", "scripts/gen/b.gd"]
     );
 }
@@ -433,7 +433,7 @@ fn relaxed_warnings_must_be_required_ones() {
 }
 
 #[test]
-fn the_walk_lists_files_first_then_sorted_subdirectories_skipping_hidden_and_symlinked() {
+fn the_walk_lists_files_first_then_sorted_subdirectories_skipping_hidden_symlinked_and_dangling() {
     let repo = repo(
         &[
             ("a.gd", ""),
@@ -448,10 +448,26 @@ fn the_walk_lists_files_first_then_sorted_subdirectories_skipping_hidden_and_sym
         None,
     );
     std::os::unix::fs::symlink(repo.root.join("m"), repo.root.join("alias")).unwrap();
+    std::os::unix::fs::symlink("missing.gd", repo.root.join("m/dangling.gd")).unwrap();
+    std::fs::create_dir(repo.root.join("m/links")).unwrap();
+    std::os::unix::fs::symlink("../d.gd", repo.root.join("m/links/live.gd")).unwrap();
     let walk = |start: &str| selection::walk_scripts(&repo.root, &repo.root.join(start));
-    assert_eq!(walk(""), ["a.gd", "B/h.gd", "m/d.gd", "m/n/e.gd", "z/c.gd"]);
-    assert_eq!(walk("m"), ["m/d.gd", "m/n/e.gd"]);
+    assert_eq!(
+        walk(""),
+        [
+            "a.gd",
+            "B/h.gd",
+            "m/d.gd",
+            "m/links/live.gd",
+            "m/n/e.gd",
+            "z/c.gd"
+        ]
+    );
+    assert_eq!(walk("m"), ["m/d.gd", "m/links/live.gd", "m/n/e.gd"]);
     assert_eq!(walk("a.gd"), ["a.gd"]);
     assert_eq!(walk("missing"), Vec::<String>::new());
-    assert_eq!(walk("alias"), ["alias/d.gd", "alias/n/e.gd"]);
+    assert_eq!(
+        walk("alias"),
+        ["alias/d.gd", "alias/links/live.gd", "alias/n/e.gd"]
+    );
 }

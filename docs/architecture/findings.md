@@ -33,12 +33,6 @@ Reviewed 2026-12-19 on main at `1afef7c67bb4edbf32d3b02ea4074af79f7c09c2`.
 
 ### Still open on December 19
 
-- **Where the gate reads scripts (partly resolved).** Worth exploring November
-  29 and December 5, Strong top pick December 12. #65 replaced the pointer
-  comparison and temporary Config convention with explicit Working tree and
-  Snapshot variants in Sources. Sources also builds the staged Resource map. One
-  difference remains open. Only `check_step` applies `Scope.existing_in` to a
-  subset. Format and lint still receive the original list.
 - **Gate steps and Godot invocation (Worth exploring December 5 and 12, open).**
   The phase still depends on the display name equalling “import”. Keep phase and
   arguments together so tests can inspect planned invocations without launching
@@ -62,6 +56,12 @@ Reviewed 2026-12-19 on main at `1afef7c67bb4edbf32d3b02ea4074af79f7c09c2`.
 
 ### Resolved earlier findings
 
+- **Where the gate reads scripts (Strong, resolved December 20, #75).**
+  Worth exploring November 29 and December 5, Strong top pick December 12.
+  Selection now drops `.gd` entries whose target is missing or not a file, so
+  `Scope.existing_in` is gone and format, lint and check get one list. #65 had
+  already replaced the pointer comparison and temporary Config convention with
+  explicit Working tree and Snapshot variants in Sources.
 - **YAML 1.1 loading (Strong, resolved December 20, #76).** Speculative
   November 29, possibly resolved December 5, reopened December 12. Both
   loaders now call pycompat's `construct_yaml_int` and `construct_yaml_float`.

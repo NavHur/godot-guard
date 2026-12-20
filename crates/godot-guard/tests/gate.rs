@@ -173,22 +173,86 @@ fn fast_gate_expands_directories() {
     );
 }
 
-/// Non-file `.gd` entries in an expanded directory (a dangling link, a socket) are dropped by the check.
-#[test]
-fn fast_gate_check_ignores_non_file_script_entries_in_directories() {
-    let repo = Repo::new(
-        &[("scripts/ok.gd", CLEAN)],
-        Some("gate:\n  format: false\n  lint: false\n"),
-    );
+/// `scripts/ok.gd` beside a dangling `.gd` link and a `.gd` socket, which are not scripts; the socket
+/// lives as long as the listener.
+fn non_file_script_entries() -> (Repo, std::os::unix::net::UnixListener) {
+    let repo = Repo::new(&[("scripts/ok.gd", CLEAN)], None);
     std::os::unix::fs::symlink("missing.gd", repo.root.join("scripts/dangling.gd")).unwrap();
-    let _socket =
+    std::os::unix::fs::symlink("loop.gd", repo.root.join("scripts/loop.gd")).unwrap();
+    let socket =
         std::os::unix::net::UnixListener::bind(repo.root.join("scripts/socket.gd")).unwrap();
-    let run = repo.run(&["gate", "--fast", &repo.path("scripts")]);
-    assert_eq!(run.status, 0, "{run:?}");
-    assert!(
-        run.stdout.contains("0 errors, 0 warnings, 1 file\n"),
-        "{run:?}"
+    (repo, socket)
+}
+
+/// Every fast step of a named-directory or full gate sees the same one file.
+#[test]
+fn gate_steps_skip_non_file_script_entries() {
+    let (repo, _socket) = non_file_script_entries();
+    let scripts = repo.path("scripts");
+    let reports = [
+        "== format\n1 file would be left unchanged\n",
+        "== lint\nSuccess: no problems found\n",
+        "0 errors, 0 warnings, 1 file\n",
+    ];
+    for args in [&["gate", "--fast", &scripts][..], &["gate", "--fast"]] {
+        let run = repo.run(args);
+        assert_eq!(run.status, 0, "{run:?}");
+        let missing: Vec<&str> = reports
+            .into_iter()
+            .filter(|r| !run.stdout.contains(r))
+            .collect();
+        assert!(missing.is_empty(), "{missing:?}: {run:?}");
+    }
+}
+
+#[test]
+fn commands_skip_non_file_script_entries() {
+    let (repo, _socket) = non_file_script_entries();
+    for (command, report) in [
+        ("format", "1 file left unchanged"),
+        ("lint", "Success: no problems found"),
+        ("check", "0 errors, 0 warnings, 1 file"),
+    ] {
+        let run = repo.run(&[command, &repo.path("scripts")]);
+        assert_eq!(run.status, 0, "{command}: {run:?}");
+        assert!(run.stdout.contains(report), "{command}: {run:?}");
+    }
+}
+
+#[test]
+fn inaccessible_script_fails_the_gate_and_preserves_the_baseline() {
+    use std::fs::{self, Permissions};
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = Repo::new(&[("scripts/real.gd", CLEAN)], None);
+    let baseline = r#"{"cognitive-complexity":{"scripts/real.gd::busy":4}}"#;
+    let path = repo.write(godot_guard::config::BASELINE_NAME, baseline);
+    let scripts = repo.root.join("scripts");
+    fs::set_permissions(&scripts, Permissions::from_mode(0o400)).unwrap();
+    // Privileged users can still search the directory.
+    if scripts.join("real.gd").metadata().is_ok() {
+        fs::set_permissions(&scripts, Permissions::from_mode(0o700)).unwrap();
+        return;
+    }
+    let gate = repo.run(&["gate", "--fast", &repo.path("scripts")]);
+    repo.write(
+        ".godot-guard.yml",
+        "gate:\n  format: false\n  lint: false\n",
     );
+    let explicit = repo.run(&["gate", "--fast", &repo.path("scripts/real.gd")]);
+    let tighten = repo.run(&["baseline"]);
+    fs::set_permissions(&scripts, Permissions::from_mode(0o700)).unwrap();
+    assert_permission_error(gate, "real.gd");
+    assert!(explicit.stdout.contains("== check"), "{explicit:?}");
+    assert_permission_error(explicit, "real.gd");
+    assert_permission_error(tighten, "real.gd");
+    assert_eq!(fs::read_to_string(path).unwrap(), baseline);
+}
+
+fn assert_permission_error(run: common::Run, path: &str) {
+    assert_ne!(run.status, 0, "{run:?}");
+    assert!(run.stderr.contains(path), "{run:?}");
+    assert!(run.stderr.contains("Permission denied"), "{run:?}");
 }
 
 /// The skip notes reach stderr in argument order; tests/selection.rs covers which arguments are skipped.
@@ -436,4 +500,60 @@ fn fast_gate_skips_test_commands() {
     assert_eq!(run.status, 0, "{run:?}");
     assert!(shim.calls().is_empty(), "{:?}", shim.calls());
     assert!(!run.stdout.contains(TEST_COMMAND), "{run:?}");
+}
+
+#[test]
+fn directory_argument_behind_unsearchable_parent_fails_instead_of_selecting_nothing() {
+    use std::fs::{self, Permissions};
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = Repo::new(
+        &[
+            ("scripts/locked/sub/real.gd", CLEAN),
+            ("scripts/locked/v1.2/real.gd", CLEAN),
+        ],
+        None,
+    );
+    let locked = repo.root.join("scripts/locked");
+    fs::set_permissions(&locked, Permissions::from_mode(0o400)).unwrap();
+    if locked.join("sub").metadata().is_err() {
+        for dir in ["scripts/locked/sub", "scripts/locked/v1.2"] {
+            let dir_arg = repo.path(dir);
+            for args in [&["check", &dir_arg][..], &["gate", "--fast", &dir_arg]] {
+                assert_permission_error(repo.run(args), dir);
+            }
+        }
+    }
+    fs::set_permissions(&locked, Permissions::from_mode(0o700)).unwrap();
+}
+
+#[test]
+fn unreadable_directory_stops_selection_before_baseline_updates() {
+    use std::fs::{self, Permissions};
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = Repo::new(
+        &[
+            ("scripts/clean.gd", CLEAN),
+            ("scripts/locked/real.gd", CLEAN),
+            ("scripts/locked/notes.txt", "notes"),
+        ],
+        None,
+    );
+    let baseline = r#"{"cognitive-complexity":{"scripts/locked/real.gd::busy":4}}"#;
+    let path = repo.write(godot_guard::config::BASELINE_NAME, baseline);
+    let locked = repo.root.join("scripts/locked");
+    fs::set_permissions(&locked, Permissions::from_mode(0o000)).unwrap();
+    if locked.read_dir().is_err() {
+        for args in [
+            &["gate", "--fast"][..],
+            &["check", &repo.path("scripts/locked/notes.txt")],
+            &["check", &repo.path("scripts/locked")],
+            &["baseline"],
+        ] {
+            assert_permission_error(repo.run(args), "scripts/locked");
+        }
+        assert_eq!(fs::read_to_string(path).unwrap(), baseline);
+    }
+    fs::set_permissions(&locked, Permissions::from_mode(0o700)).unwrap();
 }
