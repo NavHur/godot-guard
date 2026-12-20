@@ -130,20 +130,9 @@ pub fn path_args(files: &[String]) -> impl Iterator<Item = String> + '_ {
 /// `gdformat ARGS` in `root`; it reads no stdin when captured.
 pub fn gdformat(args: &[String], root: &Path, echo: Option<Echo>) -> Result<i32> {
     let captured = echo.is_some();
-    streams(echo, |stdout, stderr| {
-        let (mut piped, mut terminal) = (io::empty(), io::stdin());
-        let stdin: &mut dyn io::Read = if captured { &mut piped } else { &mut terminal };
-        gdformat::cli::run(
-            args,
-            root,
-            &mut gdformat::cli::Io {
-                stdin,
-                stdout,
-                stderr,
-            },
-        )
-    })
-    .map_err(|e| Failure::crash("writing gdformat's output", e))
+    let (mut piped, mut terminal) = (io::empty(), io::stdin());
+    let stdin: &mut dyn io::Read = if captured { &mut piped } else { &mut terminal };
+    run_gdformat(echo, stdin, |io| gdformat::cli::run(args, root, io))
 }
 
 /// `gdformat --check` over selected scripts read below `scripts`, with the config gdformat finds from
@@ -157,16 +146,23 @@ pub fn gdformat_check(
     if paths.is_empty() {
         return Ok(0);
     }
+    run_gdformat(echo, &mut io::empty(), |io| {
+        gdformat::cli::check_paths(paths, gdformat::cli::Roots { scripts, config }, io)
+    })
+}
+
+/// Runs one in-process gdformat entry point on `stdin` and the shared output streams.
+fn run_gdformat(
+    echo: Option<Echo>,
+    stdin: &mut dyn io::Read,
+    call: impl FnOnce(&mut gdformat::cli::Io) -> io::Result<i32>,
+) -> Result<i32> {
     streams(echo, |stdout, stderr| {
-        gdformat::cli::check_paths(
-            paths,
-            gdformat::cli::Roots { scripts, config },
-            &mut gdformat::cli::Io {
-                stdin: &mut io::empty(),
-                stdout,
-                stderr,
-            },
-        )
+        call(&mut gdformat::cli::Io {
+            stdin,
+            stdout,
+            stderr,
+        })
     })
     .map_err(|e| Failure::crash("writing gdformat's output", e))
 }

@@ -207,5 +207,13 @@ fn public_summaries_report_pending_and_completed_formatting() {
     let check: Summary = check_summary(1, 1, 0);
     let formatted: Summary = format_summary(1, 1, 0);
     assert_eq!(check.exit_status, 1);
+    assert_eq!(
+        check.stderr,
+        "1 file would be reformatted, 0 files would be left unchanged.\n"
+    );
     assert_eq!(formatted.exit_status, 0);
+    assert_eq!(
+        formatted.stdout,
+        "1 file reformatted, 0 files left unchanged.\n"
+    );
 }
