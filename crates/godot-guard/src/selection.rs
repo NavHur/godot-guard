@@ -8,7 +8,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use crate::config::{Config, matches};
-use crate::error::Result;
+use crate::error::{Failure, Result};
 use crate::tools::git;
 
 const SYMLINK_MODE: &str = "120000";
@@ -78,25 +78,22 @@ impl Scope {
 /// The scope `selection` asks for; only reading the index can fail.
 pub fn resolve(config: &Config, selection: Selection) -> Result<Scope> {
     match selection {
-        Selection::Files([]) => Ok(Scope::new(scanned_files(config), Extent::Every)),
-        Selection::Files(files) => Ok(arguments(config, files)),
+        Selection::Files([]) => Ok(Scope::new(scanned_files(config)?, Extent::Every)),
+        Selection::Files(files) => arguments(config, files),
         Selection::Staged => staged(config),
     }
 }
 
 /// The scanned scripts among `files` (paths relative to the working directory).
-fn arguments(config: &Config, files: &[String]) -> Scope {
+fn arguments(config: &Config, files: &[String]) -> Result<Scope> {
     let mut chosen = BTreeSet::new();
     let mut skipped = Vec::new();
     for relative in files.iter().filter_map(|name| root_relative(config, name)) {
-        match expand(config, relative) {
-            Ok(found) => chosen.extend(found),
-            Err(skip) => skipped.push(skip),
-        }
+        chosen.extend(expand(config, relative, &mut skipped)?);
     }
     let mut scope = Scope::new(chosen.into_iter().collect(), Extent::Arguments);
     scope.skipped = skipped;
-    scope
+    Ok(scope)
 }
 
 /// `os.path.abspath`: joined to the working directory and normalized without resolving symlinks.
@@ -138,7 +135,7 @@ fn root_relative(config: &Config, name: &str) -> Option<String> {
 }
 
 /// A target that is absent or unreachable through a link loop (`ELOOP`, not yet a stable `ErrorKind`).
-fn is_missing(error: std::io::Error) -> bool {
+fn is_missing(error: &std::io::Error) -> bool {
     matches!(
         error.kind(),
         std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
@@ -146,21 +143,19 @@ fn is_missing(error: std::io::Error) -> bool {
 }
 
 /// Scanned scripts at `relative`: the file itself, or every one below a directory.
-fn expand(config: &Config, relative: String) -> std::result::Result<Vec<String>, Skipped> {
+fn expand(config: &Config, relative: String, skipped: &mut Vec<Skipped>) -> Result<Vec<String>> {
     let path = config.root.join(&relative);
-    if path.metadata().is_err_and(is_missing) {
+    if path.metadata().as_ref().is_err_and(is_missing) {
         return Ok(Vec::new());
     }
     if let Some(reason) = skip_reason(config, &relative, path.is_dir()) {
-        return Err(Skipped {
+        skipped.push(Skipped {
             path: relative,
             reason,
         });
+        return Ok(Vec::new());
     }
-    Ok(walk_scripts(&config.root, &path)
-        .into_iter()
-        .filter(|relative| is_scanned(config, relative))
-        .collect())
+    scan(config, &path)
 }
 
 /// Why an argument selects nothing: it or a directory above it is hidden or excluded.
@@ -241,16 +236,19 @@ pub fn is_scanned(config: &Config, relative: &str) -> bool {
 }
 
 /// Every scanned script, repo-relative and sorted.
-pub fn scanned_files(config: &Config) -> Vec<String> {
-    let mut found: Vec<String> = config
-        .paths
-        .iter()
-        .flat_map(|entry| walk_scripts(&config.root, &config.root.join(entry)))
-        .filter(|relative| is_scanned(config, relative))
-        .collect();
-    found.sort();
-    found.dedup();
-    found
+pub fn scanned_files(config: &Config) -> Result<Vec<String>> {
+    let mut found = BTreeSet::new();
+    for entry in &config.paths {
+        found.extend(scan(config, &config.root.join(entry))?);
+    }
+    Ok(found.into_iter().collect())
+}
+
+fn scan(config: &Config, start: &Path) -> Result<Vec<String>> {
+    let mut found = Vec::new();
+    walk(&config.root, start, &mut found, Some(config))?;
+    found.retain(|path| is_scanned(config, path));
+    Ok(found)
 }
 
 /// Whether a directory on the root-relative path is hidden; a trailing `/` marks the path itself as one.
@@ -267,29 +265,67 @@ fn hidden(relative: &str) -> bool {
 /// looping links) or not a regular file are skipped; entries that cannot be inspected are kept so
 /// readers report the error.
 pub fn walk_scripts(root: &Path, start: &Path) -> Vec<String> {
-    if start
-        .metadata()
-        .map_or_else(|error| !is_missing(error), |meta| meta.is_file())
-    {
-        return vec![relative_posix(root, start)];
-    }
     let mut found = Vec::new();
-    walk_directory(root, start, &mut found);
+    walk(root, start, &mut found, None).expect("Resource discovery skips unreadable directories");
     found
 }
 
-fn walk_directory(root: &Path, directory: &Path, found: &mut Vec<String>) {
-    let Ok(listing) = fs::read_dir(directory) else {
-        return;
+fn walk(root: &Path, start: &Path, found: &mut Vec<String>, scope: Option<&Config>) -> Result<()> {
+    match start.metadata() {
+        Ok(meta) if meta.is_dir() => walk_directory(root, start, found, scope)?,
+        Ok(meta) if meta.is_file() => found.push(relative_posix(root, start)),
+        Err(error) if is_missing(&error) => {}
+        Err(_) if is_script(&relative_posix(root, start)) => {
+            found.push(relative_posix(root, start))
+        }
+        Err(error) if scope.is_some() => return Err(Failure::crash(start.display(), error)),
+        _ => {}
+    }
+    Ok(())
+}
+
+fn walk_directory(
+    root: &Path,
+    directory: &Path,
+    found: &mut Vec<String>,
+    scope: Option<&Config>,
+) -> Result<()> {
+    let subdirectories = list_scripts(root, directory, found, scope)?;
+    for name in subdirectories {
+        let child = directory.join(name);
+        if scope.is_some_and(|config| {
+            skip_reason(config, &relative_posix(root, &child), true).is_some()
+        }) {
+            continue;
+        }
+        walk_directory(root, &child, found, scope)?;
+    }
+    Ok(())
+}
+
+fn list_scripts(
+    root: &Path,
+    directory: &Path,
+    found: &mut Vec<String>,
+    scope: Option<&Config>,
+) -> Result<Vec<String>> {
+    let fail = |error| Failure::crash(directory.display(), error);
+    let listing = match fs::read_dir(directory) {
+        Ok(listing) => listing,
+        Err(_) if scope.is_none() => return Ok(Vec::new()),
+        Err(error) => return Err(fail(error)),
     };
     let mut subdirectories = Vec::new();
-    for entry in listing.flatten() {
+    for entry in listing {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(_) if scope.is_none() => continue,
+            Err(error) => return Err(fail(error)),
+        };
         subdirectories.extend(record_script_or_subdirectory(root, &entry, found));
     }
     subdirectories.sort();
-    for name in subdirectories {
-        walk_directory(root, &directory.join(name), found);
-    }
+    Ok(subdirectories)
 }
 
 /// Record a script entry in `found`; the name of a directory entry the walk enters.
@@ -300,13 +336,17 @@ fn record_script_or_subdirectory(
 ) -> Option<String> {
     let name = entry.file_name().to_string_lossy().into_owned();
     let path = entry.path();
-    let candidate = match path.metadata() {
+    let keep = match path.metadata() {
         Ok(meta) if meta.is_dir() => return enters(entry, &name).then_some(name),
         Ok(meta) => meta.is_file(),
         // Keep inaccessible scripts so their readers can report the error after exclusions.
-        Err(error) => !is_missing(error),
+        Err(error) if is_missing(&error) => false,
+        Err(_) if entry.file_type().is_ok_and(|kind| kind.is_dir()) => {
+            return enters(entry, &name).then_some(name);
+        }
+        Err(_) => true,
     };
-    if candidate && name.ends_with(".gd") {
+    if keep && name.ends_with(".gd") {
         found.push(relative_posix(root, &path));
     }
     None

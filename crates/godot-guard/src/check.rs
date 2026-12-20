@@ -223,7 +223,7 @@ pub fn update_baseline(
 
 /// Write a baseline of every current violation, and say how many of each rule.
 fn record_all(config: &Config, path: &Path, scripts: &Scripts) -> Result<(i32, String)> {
-    let results = measure(config, &scanned_files(config), None, scripts)?;
+    let results = measure(config, &scanned_files(config)?, None, scripts)?;
     let data = baseline::violations(config, &results);
     baseline::write(path, &data)?;
     let counts: Vec<String> = Rule::baselined()
@@ -233,7 +233,7 @@ fn record_all(config: &Config, path: &Path, scripts: &Scripts) -> Result<(i32, S
 }
 
 fn tighten(config: &Config, path: &Path, scripts: &Scripts) -> Result<(i32, String)> {
-    let results = measure(config, &scanned_files(config), None, scripts)?;
+    let results = measure(config, &scanned_files(config)?, None, scripts)?;
     let (data, changes) = baseline::tighten(config, &baseline::load(path)?, &results);
     let mut out: String = changes.iter().map(|change| format!("{change}\n")).collect();
     if !changes.is_empty() {

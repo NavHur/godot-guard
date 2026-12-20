@@ -173,11 +173,11 @@ fn paths_and_exclude_select_scripts() {
         Some("paths: [./scripts, addons]\nexclude: [scripts/gen]\n"),
     );
     assert_eq!(
-        selection::scanned_files(&chosen.config()),
+        selection::scanned_files(&chosen.config()).unwrap(),
         ["addons/x/c.gd", "scripts/a.gd"]
     );
     assert_eq!(
-        selection::scanned_files(&repo(&files, None).config()),
+        selection::scanned_files(&repo(&files, None).config()).unwrap(),
         ["other/d.gd", "scripts/a.gd", "scripts/gen/b.gd"]
     );
 }

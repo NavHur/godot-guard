@@ -235,18 +235,23 @@ fn inaccessible_script_fails_the_gate_and_preserves_the_baseline() {
         return;
     }
     let gate = repo.run(&["gate", "--fast", &repo.path("scripts")]);
+    repo.write(
+        ".godot-guard.yml",
+        "gate:\n  format: false\n  lint: false\n",
+    );
     let explicit = repo.run(&["gate", "--fast", &repo.path("scripts/real.gd")]);
     let tighten = repo.run(&["baseline"]);
     fs::set_permissions(&scripts, Permissions::from_mode(0o700)).unwrap();
-    assert_script_permission_error(gate);
-    assert_script_permission_error(explicit);
-    assert_script_permission_error(tighten);
+    assert_permission_error(gate, "real.gd");
+    assert!(explicit.stdout.contains("== check"), "{explicit:?}");
+    assert_permission_error(explicit, "real.gd");
+    assert_permission_error(tighten, "real.gd");
     assert_eq!(fs::read_to_string(path).unwrap(), baseline);
 }
 
-fn assert_script_permission_error(run: common::Run) {
+fn assert_permission_error(run: common::Run, path: &str) {
     assert_ne!(run.status, 0, "{run:?}");
-    assert!(run.stderr.contains("real.gd"), "{run:?}");
+    assert!(run.stderr.contains(path), "{run:?}");
     assert!(run.stderr.contains("Permission denied"), "{run:?}");
 }
 
@@ -495,4 +500,33 @@ fn fast_gate_skips_test_commands() {
     assert_eq!(run.status, 0, "{run:?}");
     assert!(shim.calls().is_empty(), "{:?}", shim.calls());
     assert!(!run.stdout.contains(TEST_COMMAND), "{run:?}");
+}
+
+#[test]
+fn unreadable_directory_stops_selection_before_baseline_updates() {
+    use std::fs::{self, Permissions};
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = Repo::new(
+        &[
+            ("scripts/clean.gd", CLEAN),
+            ("scripts/locked/real.gd", CLEAN),
+        ],
+        None,
+    );
+    let baseline = r#"{"cognitive-complexity":{"scripts/locked/real.gd::busy":4}}"#;
+    let path = repo.write(godot_guard::config::BASELINE_NAME, baseline);
+    let locked = repo.root.join("scripts/locked");
+    fs::set_permissions(&locked, Permissions::from_mode(0o000)).unwrap();
+    if locked.read_dir().is_err() {
+        for args in [
+            &["gate", "--fast"][..],
+            &["check", &repo.path("scripts/locked")],
+            &["baseline"],
+        ] {
+            assert_permission_error(repo.run(args), "scripts/locked");
+        }
+        assert_eq!(fs::read_to_string(path).unwrap(), baseline);
+    }
+    fs::set_permissions(&locked, Permissions::from_mode(0o700)).unwrap();
 }
