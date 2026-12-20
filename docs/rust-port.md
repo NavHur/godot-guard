@@ -69,10 +69,12 @@ Allowed deviations:
   to warn or off. Without a `gdlintrc` or `.gdlintrc`, Rust's `gate` and
   `lint` use the fleet policy. Standalone `gdlint` and the Python oracle
   keep gdtoolkit defaults.
-- Selection lists only `.gd` entries that are files once symlinks are
-  followed. 0.4.0's `os.walk` also lists a dangling link or a socket, which
-  format and lint then report as unreadable while its subset check drops it;
-  the port gives no step or command such an entry.
+- The Working tree Scope for format, lint and check skips dangling
+  `.gd` links and sockets during directory walks. In 0.4.0, `os.walk`
+  listed both, format and lint reported read errors, and check crashed.
+  The Rust port previously filtered them only for subset checks through
+  `Scope::existing_in`. Godot import and analysis scan independently and
+  can still fail on these entries.
 - From 0.7.2, only Rust accepts `nested-ternary: error`. The default
   `warn` level and `off` remain equivalent to 0.4.0.
 - A stop (SIGINT or SIGTERM) sends SIGTERM to each child's session and

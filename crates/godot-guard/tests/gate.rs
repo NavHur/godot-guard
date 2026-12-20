@@ -207,10 +207,44 @@ fn gate_steps_skip_non_file_script_entries() {
 #[test]
 fn commands_skip_non_file_script_entries() {
     let (repo, _socket) = non_file_script_entries();
-    for command in ["format", "lint", "check"] {
+    for (command, report) in [
+        ("format", "1 file left unchanged"),
+        ("lint", "Success: no problems found"),
+        ("check", "0 errors, 0 warnings, 1 file"),
+    ] {
         let run = repo.run(&[command, &repo.path("scripts")]);
         assert_eq!(run.status, 0, "{command}: {run:?}");
+        assert!(run.stdout.contains(report), "{command}: {run:?}");
     }
+}
+
+#[test]
+fn inaccessible_script_fails_the_gate_and_preserves_the_baseline() {
+    use std::fs::{self, Permissions};
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = Repo::new(&[("scripts/real.gd", CLEAN)], None);
+    let baseline = r#"{"cognitive-complexity":{"scripts/real.gd::busy":4}}"#;
+    let path = repo.write(godot_guard::config::BASELINE_NAME, baseline);
+    let scripts = repo.root.join("scripts");
+    fs::set_permissions(&scripts, Permissions::from_mode(0o400)).unwrap();
+    // Privileged users can still search the directory.
+    if scripts.join("real.gd").metadata().is_ok() {
+        fs::set_permissions(&scripts, Permissions::from_mode(0o700)).unwrap();
+        return;
+    }
+    let gate = repo.run(&["gate", "--fast", &repo.path("scripts")]);
+    let tighten = repo.run(&["baseline"]);
+    fs::set_permissions(&scripts, Permissions::from_mode(0o700)).unwrap();
+    assert_script_permission_error(gate);
+    assert_script_permission_error(tighten);
+    assert_eq!(fs::read_to_string(path).unwrap(), baseline);
+}
+
+fn assert_script_permission_error(run: common::Run) {
+    assert_ne!(run.status, 0, "{run:?}");
+    assert!(run.stderr.contains("real.gd"), "{run:?}");
+    assert!(run.stderr.contains("Permission denied"), "{run:?}");
 }
 
 /// The skip notes reach stderr in argument order; tests/selection.rs covers which arguments are skipped.

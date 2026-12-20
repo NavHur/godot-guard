@@ -255,8 +255,8 @@ fn hidden(relative: &str) -> bool {
 
 /// Repo-relative `.gd` files under `start`, skipping hidden directories. Files keep the directory's
 /// listing order and subdirectories are walked sorted, as `os.walk` with sorted subdirectories does;
-/// symlinked directories are listed but not entered. Entries that are not files once symlinks are
-/// followed (a dangling link, a socket) have no script to read, so no step or command sees them.
+/// symlinked directories are listed but not entered. The Working tree Scope for format, lint and
+/// check skips dangling links and non-files such as sockets.
 pub fn walk_scripts(root: &Path, start: &Path) -> Vec<String> {
     if start.is_file() {
         return vec![relative_posix(root, start)];
@@ -288,10 +288,16 @@ fn record_script_or_subdirectory(
 ) -> Option<String> {
     let name = entry.file_name().to_string_lossy().into_owned();
     let path = entry.path();
-    if path.is_dir() {
-        return enters(entry, &name).then_some(name);
-    }
-    if name.ends_with(".gd") && path.is_file() {
+    let candidate = match path.metadata() {
+        Ok(meta) if meta.is_dir() => return enters(entry, &name).then_some(name),
+        Ok(meta) => meta.is_file(),
+        // Keep inaccessible scripts so their readers can report the error after exclusions.
+        Err(error) => !matches!(
+            error.kind(),
+            std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+        ),
+    };
+    if candidate && name.ends_with(".gd") {
         found.push(relative_posix(root, &path));
     }
     None
