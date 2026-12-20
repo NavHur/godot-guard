@@ -195,8 +195,12 @@ fn scalar(text: &str, style: ScalarStyle, tag: Option<&Tag>) -> Result<Value, Ya
         "str" => Ok(Value::Str(text.to_owned())),
         "null" => Ok(Value::Null),
         "bool" => construct_bool(text),
-        "int" => construct_int(text).map(Value::Int),
-        "float" => construct_float(text).map(Value::Float),
+        "int" => construct_yaml_int(text)
+            .map(Value::Int)
+            .map_err(|e| YamlError(format!("invalid or out-of-range integer {text:?}: {e}"))),
+        "float" => construct_yaml_float(text)
+            .map(Value::Float)
+            .map_err(|e| YamlError(format!("invalid float {text:?}: {e}"))),
         other => error(format!("unsupported YAML type !!{other}")),
     }
 }
@@ -244,66 +248,57 @@ fn construct_bool(text: &str) -> Result<Value, YamlError> {
     }
 }
 
-/// `SafeConstructor.construct_yaml_int`.
-fn construct_int(text: &str) -> Result<i64, YamlError> {
+/// `SafeConstructor.construct_yaml_int` with checked i64 arithmetic.
+pub fn construct_yaml_int(text: &str) -> Result<i64, String> {
     let cleaned = text.replace('_', "");
     let (sign, digits) = match cleaned.strip_prefix('-') {
         Some(rest) => (-1, rest),
         None => (1, cleaned.strip_prefix('+').unwrap_or(&cleaned)),
     };
-    match integer_magnitude(digits) {
-        Ok(value) => Ok(sign * value),
-        Err(e) => error(format!("invalid or out-of-range integer {text:?}: {e}")),
-    }
+    integer_body(digits)?
+        .checked_mul(sign)
+        .ok_or_else(|| "integer overflow".into())
 }
 
-/// An unsigned YAML 1.1 integer: binary, hex, octal (a leading 0), sexagesimal, or decimal.
-fn integer_magnitude(digits: &str) -> Result<i64, std::num::ParseIntError> {
-    if digits == "0" {
-        return Ok(0);
-    }
+fn integer_body(digits: &str) -> Result<i64, String> {
+    let parse = |body: &str, radix| i64::from_str_radix(body, radix).map_err(|e| e.to_string());
     if let Some(binary) = digits.strip_prefix("0b") {
-        return i64::from_str_radix(binary, 2);
+        return parse(binary, 2);
     }
     if let Some(hex) = digits.strip_prefix("0x") {
-        return i64::from_str_radix(hex, 16);
+        return parse(hex, 16);
     }
     if digits.starts_with('0') {
-        return i64::from_str_radix(digits, 8);
+        return parse(digits, 8);
     }
     if digits.contains(':') {
-        return sexagesimal(digits);
+        return digits.split(':').try_fold(0i64, |total, part| {
+            let part = parse(part, 10)?;
+            total
+                .checked_mul(60)
+                .and_then(|n| n.checked_add(part))
+                .ok_or_else(|| "integer overflow".into())
+        });
     }
-    digits.parse()
+    parse(digits, 10)
 }
 
-fn sexagesimal(digits: &str) -> Result<i64, std::num::ParseIntError> {
-    digits
-        .split(':')
-        .try_fold(0i64, |total, part| Ok(total * 60 + part.parse::<i64>()?))
-}
-
-/// `SafeConstructor.construct_yaml_float`.
-fn construct_float(text: &str) -> Result<f64, YamlError> {
+/// `SafeConstructor.construct_yaml_float` for both config loaders.
+pub fn construct_yaml_float(text: &str) -> Result<f64, std::num::ParseFloatError> {
     let cleaned = text.replace('_', "").to_lowercase();
     let (sign, body) = match cleaned.strip_prefix('-') {
         Some(rest) => (-1.0, rest),
         None => (1.0, cleaned.strip_prefix('+').unwrap_or(&cleaned)),
     };
-    let value = match body {
+    let magnitude = match body {
         ".inf" => f64::INFINITY,
         ".nan" => f64::NAN,
-        _ if body.contains(':') => body
-            .split(':')
-            .try_fold(0.0, |total, part| {
-                part.parse::<f64>().map(|p| total * 60.0 + p)
-            })
-            .map_err(|e| YamlError(format!("invalid float {text:?}: {e}")))?,
-        _ => body
-            .parse()
-            .map_err(|e| YamlError(format!("invalid float {text:?}: {e}")))?,
+        _ if body.contains(':') => body.split(':').try_fold(0.0, |total, part| {
+            part.parse::<f64>().map(|n| total * 60.0 + n)
+        })?,
+        _ => body.parse()?,
     };
-    Ok(sign * value)
+    Ok(sign * magnitude)
 }
 
 /// `repr(value)` for a value PyYAML built.
@@ -407,17 +402,40 @@ mod tests {
             value,
             Value::List([-3, 31, -15, -90, 10, 0, 0].map(Value::Int).into())
         );
-        for text in [
-            "!!int 0xZZ",
-            "!!int 99999999999999999999",
-            "!!int 019",
-            "!!int 1:x",
-            "!!int ''",
+    }
+
+    #[test]
+    fn invalid_numbers_report_the_cause() {
+        let overflow = "1:00:00:00:00:00:00:00:00:00:00:00";
+        for (body, cause) in [
+            ("0xZZ", "invalid digit found in string"),
+            (
+                "99999999999999999999",
+                "number too large to fit in target type",
+            ),
+            ("019", "invalid digit found in string"),
+            ("1:x", "invalid digit found in string"),
+            (overflow, "integer overflow"),
+            ("--9223372036854775808", "integer overflow"),
+            ("--153722867280912930:-8", "integer overflow"),
+            ("--0:-9223372036854775808", "integer overflow"),
+            ("", "cannot parse integer from empty string"),
         ] {
-            let message = load(text).expect_err(text).to_string();
-            assert!(
-                message.starts_with("invalid or out-of-range integer"),
-                "{text}: {message}"
+            let text = format!("!!int '{body}'");
+            assert_eq!(
+                load(&text).expect_err(&text).to_string(),
+                format!("invalid or out-of-range integer {body:?}: {cause}")
+            );
+        }
+        assert_eq!(
+            load(overflow).unwrap_err().to_string(),
+            format!("invalid or out-of-range integer {overflow:?}: integer overflow")
+        );
+        for body in ["bad", "1:x"] {
+            let text = format!("!!float {body}");
+            assert_eq!(
+                load(&text).expect_err(&text).to_string(),
+                format!("invalid float {body:?}: invalid float literal")
             );
         }
     }

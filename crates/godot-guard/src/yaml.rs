@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 use std::fmt;
 use std::sync::LazyLock;
 
-use pycompat::builtins;
+use pycompat::{builtins, yaml};
 use regex::Regex;
 use yaml_rust2::parser::{Event, Parser, Tag};
 use yaml_rust2::scanner::{Marker, TScalarStyle};
@@ -428,59 +428,13 @@ fn scalar(text: &str, tag: &str) -> Result<Value, String> {
             text.to_lowercase().as_str(),
             "yes" | "true" | "on"
         ))),
-        "int" => int(text).ok_or_else(|| format!("invalid int {}", builtins::repr(text))),
-        "float" => float(text).ok_or_else(|| format!("invalid float {}", builtins::repr(text))),
+        "int" => yaml::construct_yaml_int(text)
+            .map(Value::Int)
+            .map_err(|_| format!("invalid int {}", builtins::repr(text))),
+        "float" => yaml::construct_yaml_float(text)
+            .map(Value::Float)
+            .map_err(|_| format!("invalid float {}", builtins::repr(text))),
         "timestamp" => Ok(Value::Timestamp(text.to_owned())),
         _ => Err(unknown()),
     }
-}
-
-/// `construct_yaml_int`; None where Python would raise or the value overflows.
-fn int(text: &str) -> Option<Value> {
-    let digits = text.replace('_', "");
-    let (sign, body) = match digits.strip_prefix('-') {
-        Some(rest) => (-1, rest),
-        None => (1, digits.strip_prefix('+').unwrap_or(&digits)),
-    };
-    Some(Value::Int(sign * int_magnitude(body)?))
-}
-
-/// An int's unsigned body: `0`, binary, hex, octal, sexagesimal (`1:30`), or decimal.
-fn int_magnitude(body: &str) -> Option<i64> {
-    if body == "0" {
-        return Some(0);
-    }
-    if let Some(binary) = body.strip_prefix("0b") {
-        return i64::from_str_radix(binary, 2).ok();
-    }
-    if let Some(hex) = body.strip_prefix("0x") {
-        return i64::from_str_radix(hex, 16).ok();
-    }
-    if body.starts_with('0') {
-        return i64::from_str_radix(body, 8).ok();
-    }
-    if body.contains(':') {
-        return body.split(':').try_fold(0i64, |total, part| {
-            total.checked_mul(60)?.checked_add(part.parse().ok()?)
-        });
-    }
-    body.parse().ok()
-}
-
-/// `construct_yaml_float`.
-fn float(text: &str) -> Option<Value> {
-    let lowered = text.replace('_', "").to_lowercase();
-    let (sign, body) = match lowered.strip_prefix('-') {
-        Some(rest) => (-1.0, rest),
-        None => (1.0, lowered.strip_prefix('+').unwrap_or(&lowered)),
-    };
-    let magnitude = match body {
-        ".inf" => f64::INFINITY,
-        ".nan" => f64::NAN,
-        _ if body.contains(':') => body.split(':').try_fold(0.0, |total, part| {
-            Some(total * 60.0 + part.parse::<f64>().ok()?)
-        })?,
-        _ => body.parse().ok()?,
-    };
-    Some(Value::Float(sign * magnitude))
 }
