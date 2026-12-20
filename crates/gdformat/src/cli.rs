@@ -19,7 +19,7 @@ use crate::config::{CONFIG_FILE_NAME, Config, DEFAULT_CONFIG_YAML, find_config_f
 use crate::formatter::format_code;
 use crate::parse::parse_code;
 use crate::safety_checks::{ParsedCode, SafetyError, SafetyViolation, check_formatting_safety};
-use crate::summary::{Summary, check_summary, format_summary};
+pub use crate::summary::{Summary, check_summary, format_summary};
 
 /// The options that change what gdformat writes, resolved from the command line and the config.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

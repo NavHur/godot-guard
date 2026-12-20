@@ -6,7 +6,7 @@ fn plural(count: usize) -> &'static str {
 }
 
 /// What `--check` prints after the files, and its exit status.
-pub(crate) fn check_summary(files: usize, formattable: usize, failed: usize) -> Summary {
+pub fn check_summary(files: usize, formattable: usize, failed: usize) -> Summary {
     if formattable == 0 {
         return Summary {
             stdout: format!("{files} file{} would be left unchanged\n", plural(files)),
@@ -27,7 +27,7 @@ pub(crate) fn check_summary(files: usize, formattable: usize, failed: usize) -> 
 }
 
 /// What formatting in place prints after the files, and its exit status.
-pub(crate) fn format_summary(files: usize, reformatted: usize, failed: usize) -> Summary {
+pub fn format_summary(files: usize, reformatted: usize, failed: usize) -> Summary {
     let left_unchanged = files - reformatted;
     Summary {
         stdout: format!(
@@ -40,7 +40,7 @@ pub(crate) fn format_summary(files: usize, reformatted: usize, failed: usize) ->
     }
 }
 
-pub(crate) struct Summary {
+pub struct Summary {
     pub stdout: String,
     pub stderr: String,
     pub exit_status: i32,

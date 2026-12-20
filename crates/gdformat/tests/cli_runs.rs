@@ -199,3 +199,13 @@ fn standalone_and_inline_comments_inside_brackets_stay_where_they_were() {
          func f(\n\tx,  # first\n\t# between\n\ty\n):\n\tpass\n"
     );
 }
+
+#[test]
+fn public_summaries_report_pending_and_completed_formatting() {
+    use gdformat::cli::{Summary, check_summary, format_summary};
+
+    let check: Summary = check_summary(1, 1, 0);
+    let formatted: Summary = format_summary(1, 1, 0);
+    assert_eq!(check.exit_status, 1);
+    assert_eq!(formatted.exit_status, 0);
+}
