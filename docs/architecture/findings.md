@@ -35,8 +35,11 @@ Reviewed 2026-12-19 on main at `1afef7c67bb4edbf32d3b02ea4074af79f7c09c2`.
   Snapshot variants in Sources. Sources also builds the staged Resource map. One
   difference remains open. Only `check_step` applies `Scope.existing_in` to a
   subset. Format and lint still receive the original list.
-- **YAML 1.1 loading (Strong, open).** Speculative November 29, possibly
-  resolved December 5, reopened December 12. The two loaders still parse
+- **YAML 1.1 loading (Strong, resolved December 20, #76).** Speculative
+  November 29, possibly resolved December 5, reopened December 12. Both
+  loaders now call pycompat's `construct_yaml_int` and `construct_yaml_float`,
+  whose sexagesimal fold is checked, so an overflow is an invalid int through
+  either `load`. The earlier status follows. The two loaders still parse
   sexagesimal integers differently. In `crates/pycompat/src/yaml.rs` the fold
   multiplies by 60 and adds directly. In `crates/godot-guard/src/yaml.rs` it
   uses checked arithmetic. The potential overflow was identified by inspection.

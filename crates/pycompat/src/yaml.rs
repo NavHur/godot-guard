@@ -195,8 +195,12 @@ fn scalar(text: &str, style: ScalarStyle, tag: Option<&Tag>) -> Result<Value, Ya
         "str" => Ok(Value::Str(text.to_owned())),
         "null" => Ok(Value::Null),
         "bool" => construct_bool(text),
-        "int" => construct_int(text).map(Value::Int),
-        "float" => construct_float(text).map(Value::Float),
+        "int" => construct_yaml_int(text)
+            .map(Value::Int)
+            .ok_or_else(|| YamlError(format!("invalid or out-of-range integer {text:?}"))),
+        "float" => construct_yaml_float(text)
+            .map(Value::Float)
+            .ok_or_else(|| YamlError(format!("invalid float {text:?}"))),
         other => error(format!("unsupported YAML type !!{other}")),
     }
 }
@@ -244,66 +248,55 @@ fn construct_bool(text: &str) -> Result<Value, YamlError> {
     }
 }
 
-/// `SafeConstructor.construct_yaml_int`.
-fn construct_int(text: &str) -> Result<i64, YamlError> {
+/// `SafeConstructor.construct_yaml_int`, for both config loaders: None where PyYAML raises, or where the
+/// value leaves i64.
+pub fn construct_yaml_int(text: &str) -> Option<i64> {
     let cleaned = text.replace('_', "");
     let (sign, digits) = match cleaned.strip_prefix('-') {
         Some(rest) => (-1, rest),
         None => (1, cleaned.strip_prefix('+').unwrap_or(&cleaned)),
     };
-    match integer_magnitude(digits) {
-        Ok(value) => Ok(sign * value),
-        Err(e) => error(format!("invalid or out-of-range integer {text:?}: {e}")),
-    }
+    Some(sign * integer_magnitude(digits)?)
 }
 
 /// An unsigned YAML 1.1 integer: binary, hex, octal (a leading 0), sexagesimal, or decimal.
-fn integer_magnitude(digits: &str) -> Result<i64, std::num::ParseIntError> {
+fn integer_magnitude(digits: &str) -> Option<i64> {
     if digits == "0" {
-        return Ok(0);
+        return Some(0);
     }
     if let Some(binary) = digits.strip_prefix("0b") {
-        return i64::from_str_radix(binary, 2);
+        return i64::from_str_radix(binary, 2).ok();
     }
     if let Some(hex) = digits.strip_prefix("0x") {
-        return i64::from_str_radix(hex, 16);
+        return i64::from_str_radix(hex, 16).ok();
     }
     if digits.starts_with('0') {
-        return i64::from_str_radix(digits, 8);
+        return i64::from_str_radix(digits, 8).ok();
     }
     if digits.contains(':') {
-        return sexagesimal(digits);
+        return digits.split(':').try_fold(0i64, |total, part| {
+            total.checked_mul(60)?.checked_add(part.parse().ok()?)
+        });
     }
-    digits.parse()
+    digits.parse().ok()
 }
 
-fn sexagesimal(digits: &str) -> Result<i64, std::num::ParseIntError> {
-    digits
-        .split(':')
-        .try_fold(0i64, |total, part| Ok(total * 60 + part.parse::<i64>()?))
-}
-
-/// `SafeConstructor.construct_yaml_float`.
-fn construct_float(text: &str) -> Result<f64, YamlError> {
+/// `SafeConstructor.construct_yaml_float`, for both config loaders: None where PyYAML raises.
+pub fn construct_yaml_float(text: &str) -> Option<f64> {
     let cleaned = text.replace('_', "").to_lowercase();
     let (sign, body) = match cleaned.strip_prefix('-') {
         Some(rest) => (-1.0, rest),
         None => (1.0, cleaned.strip_prefix('+').unwrap_or(&cleaned)),
     };
-    let value = match body {
+    let magnitude = match body {
         ".inf" => f64::INFINITY,
         ".nan" => f64::NAN,
-        _ if body.contains(':') => body
-            .split(':')
-            .try_fold(0.0, |total, part| {
-                part.parse::<f64>().map(|p| total * 60.0 + p)
-            })
-            .map_err(|e| YamlError(format!("invalid float {text:?}: {e}")))?,
-        _ => body
-            .parse()
-            .map_err(|e| YamlError(format!("invalid float {text:?}: {e}")))?,
+        _ if body.contains(':') => body.split(':').try_fold(0.0, |total, part| {
+            Some(total * 60.0 + part.parse::<f64>().ok()?)
+        })?,
+        _ => body.parse().ok()?,
     };
-    Ok(sign * value)
+    Some(sign * magnitude)
 }
 
 /// `repr(value)` for a value PyYAML built.
@@ -412,6 +405,8 @@ mod tests {
             "!!int 99999999999999999999",
             "!!int 019",
             "!!int 1:x",
+            "!!int 1:00:00:00:00:00:00:00:00:00:00:00",
+            "1:00:00:00:00:00:00:00:00:00:00:00",
             "!!int ''",
         ] {
             let message = load(text).expect_err(text).to_string();
