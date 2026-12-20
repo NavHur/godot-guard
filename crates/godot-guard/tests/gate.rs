@@ -234,9 +234,11 @@ fn inaccessible_script_fails_the_gate_and_preserves_the_baseline() {
         return;
     }
     let gate = repo.run(&["gate", "--fast", &repo.path("scripts")]);
+    let explicit = repo.run(&["gate", "--fast", &repo.path("scripts/real.gd")]);
     let tighten = repo.run(&["baseline"]);
     fs::set_permissions(&scripts, Permissions::from_mode(0o700)).unwrap();
     assert_script_permission_error(gate);
+    assert_script_permission_error(explicit);
     assert_script_permission_error(tighten);
     assert_eq!(fs::read_to_string(path).unwrap(), baseline);
 }

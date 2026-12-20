@@ -137,10 +137,17 @@ fn root_relative(config: &Config, name: &str) -> Option<String> {
         .map(|ancestor| relative_posix(ancestor, &path))
 }
 
+fn is_missing(error: std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+    )
+}
+
 /// Scanned scripts at `relative`: the file itself, or every one below a directory.
 fn expand(config: &Config, relative: String) -> std::result::Result<Vec<String>, Skipped> {
     let path = config.root.join(&relative);
-    if !path.exists() {
+    if path.metadata().is_err_and(is_missing) {
         return Ok(Vec::new());
     }
     if let Some(reason) = skip_reason(config, &relative, path.is_dir()) {
@@ -258,7 +265,10 @@ fn hidden(relative: &str) -> bool {
 /// symlinked directories are listed but not entered. The Working tree Scope for format, lint and
 /// check skips dangling links and non-files such as sockets.
 pub fn walk_scripts(root: &Path, start: &Path) -> Vec<String> {
-    if start.is_file() {
+    if start
+        .metadata()
+        .map_or_else(|error| !is_missing(error), |meta| meta.is_file())
+    {
         return vec![relative_posix(root, start)];
     }
     let mut found = Vec::new();
@@ -292,10 +302,7 @@ fn record_script_or_subdirectory(
         Ok(meta) if meta.is_dir() => return enters(entry, &name).then_some(name),
         Ok(meta) => meta.is_file(),
         // Keep inaccessible scripts so their readers can report the error after exclusions.
-        Err(error) => !matches!(
-            error.kind(),
-            std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
-        ),
+        Err(error) => !is_missing(error),
     };
     if candidate && name.ends_with(".gd") {
         found.push(relative_posix(root, &path));
