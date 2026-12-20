@@ -70,7 +70,8 @@ Allowed deviations:
   `lint` use the fleet policy. Standalone `gdlint` and the Python oracle
   keep gdtoolkit defaults.
 - The Working tree Scope for format, lint and check skips dangling
-  `.gd` links and sockets during directory walks. In 0.4.0, `os.walk`
+  or looping `.gd` links and other non-files such as sockets during
+  directory walks. In 0.4.0, `os.walk`
   listed both, format and lint reported read errors, and check crashed.
   The Rust port previously filtered them only for subset checks through
   `Scope::existing_in`. Godot import and analysis scan independently and
