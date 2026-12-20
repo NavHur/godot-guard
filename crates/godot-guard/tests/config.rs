@@ -433,7 +433,7 @@ fn relaxed_warnings_must_be_required_ones() {
 }
 
 #[test]
-fn the_walk_lists_files_first_then_sorted_subdirectories_skipping_hidden_and_symlinked() {
+fn the_walk_lists_files_first_then_sorted_subdirectories_skipping_hidden_symlinked_and_dangling() {
     let repo = repo(
         &[
             ("a.gd", ""),
@@ -448,6 +448,7 @@ fn the_walk_lists_files_first_then_sorted_subdirectories_skipping_hidden_and_sym
         None,
     );
     std::os::unix::fs::symlink(repo.root.join("m"), repo.root.join("alias")).unwrap();
+    std::os::unix::fs::symlink("missing.gd", repo.root.join("m/dangling.gd")).unwrap();
     let walk = |start: &str| selection::walk_scripts(&repo.root, &repo.root.join(start));
     assert_eq!(walk(""), ["a.gd", "B/h.gd", "m/d.gd", "m/n/e.gd", "z/c.gd"]);
     assert_eq!(walk("m"), ["m/d.gd", "m/n/e.gd"]);

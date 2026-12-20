@@ -176,12 +176,11 @@ fn godot_step<'a>(plan: &'a Plan<'a>, name: String, args: Vec<String>) -> Step<'
 
 fn check_step(plan: &Plan, echo: Option<Echo>) -> Result<i32> {
     let config = plan.sources.config();
-    let scope = plan.scope.existing_in(&config.root);
     let request = Request {
         surfaces: plan.sources.resource_map(plan.scripts)?,
         as_json: false,
     };
-    let (status, text) = check::check(config, &scope, request, plan.scripts)?;
+    let (status, text) = check::check(config, plan.scope, request, plan.scripts)?;
     match echo {
         Some(echo) => echo(&text),
         None => tools::write_stdout(&text)?,

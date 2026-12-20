@@ -73,15 +73,6 @@ impl Scope {
     pub fn is_full(&self) -> bool {
         self.extent == Extent::Every
     }
-
-    /// A subset without the entries under `root` that are not files (dangling links, sockets); a full run keeps its list.
-    pub fn existing_in(&self, root: &Path) -> Scope {
-        let mut scope = self.clone();
-        if !self.is_full() {
-            scope.scripts.retain(|script| root.join(script).is_file());
-        }
-        scope
-    }
 }
 
 /// The scope `selection` asks for; only reading the index can fail.
@@ -262,9 +253,10 @@ fn hidden(relative: &str) -> bool {
         .any(|part| part.starts_with('.'))
 }
 
-/// Repo-relative `.gd` paths under `start`, skipping hidden directories. Files keep the directory's
+/// Repo-relative `.gd` files under `start`, skipping hidden directories. Files keep the directory's
 /// listing order and subdirectories are walked sorted, as `os.walk` with sorted subdirectories does;
-/// symlinked directories are listed but not entered.
+/// symlinked directories are listed but not entered. Entries that are not files once symlinks are
+/// followed (a dangling link, a socket) have no script to read, so no step or command sees them.
 pub fn walk_scripts(root: &Path, start: &Path) -> Vec<String> {
     if start.is_file() {
         return vec![relative_posix(root, start)];
@@ -299,7 +291,7 @@ fn record_script_or_subdirectory(
     if path.is_dir() {
         return enters(entry, &name).then_some(name);
     }
-    if name.ends_with(".gd") {
+    if name.ends_with(".gd") && path.is_file() {
         found.push(relative_posix(root, &path));
     }
     None

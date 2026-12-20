@@ -69,6 +69,10 @@ Allowed deviations:
   to warn or off. Without a `gdlintrc` or `.gdlintrc`, Rust's `gate` and
   `lint` use the fleet policy. Standalone `gdlint` and the Python oracle
   keep gdtoolkit defaults.
+- Selection lists only `.gd` entries that are files once symlinks are
+  followed. 0.4.0's `os.walk` also lists a dangling link or a socket, which
+  format and lint then report as unreadable while its subset check drops it;
+  the port gives no step or command such an entry.
 - From 0.7.2, only Rust accepts `nested-ternary: error`. The default
   `warn` level and `off` remain equivalent to 0.4.0.
 - A stop (SIGINT or SIGTERM) sends SIGTERM to each child's session and

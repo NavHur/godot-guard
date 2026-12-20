@@ -173,22 +173,44 @@ fn fast_gate_expands_directories() {
     );
 }
 
-/// Non-file `.gd` entries in an expanded directory (a dangling link, a socket) are dropped by the check.
-#[test]
-fn fast_gate_check_ignores_non_file_script_entries_in_directories() {
-    let repo = Repo::new(
-        &[("scripts/ok.gd", CLEAN)],
-        Some("gate:\n  format: false\n  lint: false\n"),
-    );
+/// `scripts/ok.gd` beside a dangling `.gd` link and a `.gd` socket, which are not scripts; the socket
+/// lives as long as the listener.
+fn non_file_script_entries() -> (Repo, std::os::unix::net::UnixListener) {
+    let repo = Repo::new(&[("scripts/ok.gd", CLEAN)], None);
     std::os::unix::fs::symlink("missing.gd", repo.root.join("scripts/dangling.gd")).unwrap();
-    let _socket =
+    let socket =
         std::os::unix::net::UnixListener::bind(repo.root.join("scripts/socket.gd")).unwrap();
-    let run = repo.run(&["gate", "--fast", &repo.path("scripts")]);
-    assert_eq!(run.status, 0, "{run:?}");
-    assert!(
-        run.stdout.contains("0 errors, 0 warnings, 1 file\n"),
-        "{run:?}"
-    );
+    (repo, socket)
+}
+
+/// Every fast step of a named-directory or full gate sees the same one file.
+#[test]
+fn gate_steps_skip_non_file_script_entries() {
+    let (repo, _socket) = non_file_script_entries();
+    let scripts = repo.path("scripts");
+    let reports = [
+        "== format\n1 file would be left unchanged\n",
+        "== lint\nSuccess: no problems found\n",
+        "0 errors, 0 warnings, 1 file\n",
+    ];
+    for args in [&["gate", "--fast", &scripts][..], &["gate", "--fast"]] {
+        let run = repo.run(args);
+        assert_eq!(run.status, 0, "{run:?}");
+        let missing: Vec<&str> = reports
+            .into_iter()
+            .filter(|r| !run.stdout.contains(r))
+            .collect();
+        assert!(missing.is_empty(), "{missing:?}: {run:?}");
+    }
+}
+
+#[test]
+fn commands_skip_non_file_script_entries() {
+    let (repo, _socket) = non_file_script_entries();
+    for command in ["format", "lint", "check"] {
+        let run = repo.run(&[command, &repo.path("scripts")]);
+        assert_eq!(run.status, 0, "{command}: {run:?}");
+    }
 }
 
 /// The skip notes reach stderr in argument order; tests/selection.rs covers which arguments are skipped.
