@@ -511,6 +511,7 @@ fn unreadable_directory_stops_selection_before_baseline_updates() {
         &[
             ("scripts/clean.gd", CLEAN),
             ("scripts/locked/real.gd", CLEAN),
+            ("scripts/locked/notes.txt", "notes"),
         ],
         None,
     );
@@ -519,6 +520,8 @@ fn unreadable_directory_stops_selection_before_baseline_updates() {
     let locked = repo.root.join("scripts/locked");
     fs::set_permissions(&locked, Permissions::from_mode(0o000)).unwrap();
     if locked.read_dir().is_err() {
+        let run = repo.run(&["check", &repo.path("scripts/locked/notes.txt")]);
+        assert_eq!(run.status, 0, "{run:?}");
         for args in [
             &["gate", "--fast"][..],
             &["check", &repo.path("scripts/locked")],

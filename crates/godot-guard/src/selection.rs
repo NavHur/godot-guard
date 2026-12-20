@@ -75,7 +75,7 @@ impl Scope {
     }
 }
 
-/// The scope `selection` asks for; only reading the index can fail.
+/// Resolve the requested scope. Reading the index or walking the working tree can fail.
 pub fn resolve(config: &Config, selection: Selection) -> Result<Scope> {
     match selection {
         Selection::Files([]) => Ok(Scope::new(scanned_files(config)?, Extent::Every)),
@@ -278,7 +278,6 @@ fn walk(root: &Path, start: &Path, found: &mut Vec<String>, scope: Option<&Confi
         Err(_) if is_script(&relative_posix(root, start)) => {
             found.push(relative_posix(root, start))
         }
-        Err(error) if scope.is_some() => return Err(Failure::crash(start.display(), error)),
         _ => {}
     }
     Ok(())
