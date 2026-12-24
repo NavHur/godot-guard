@@ -103,8 +103,10 @@ fn child_filter<'s>(
             .expect("include indexes a reduced child");
         match (expand, child.into_node(grammar)) {
             // Optimize for left-recursion, as lark does: `_x_star: _x_star item` reuses the list.
-            (true, Node::Tree(inlined)) if filtered.is_empty() => filtered = inlined.children,
-            (true, Node::Tree(inlined)) => filtered.extend(inlined.children),
+            (true, Node::Tree(mut inlined)) if filtered.is_empty() => {
+                filtered = std::mem::take(&mut inlined.children);
+            }
+            (true, Node::Tree(mut inlined)) => filtered.append(&mut inlined.children),
             (true, Node::Token(token)) => {
                 panic!("cannot inline token {token:?} into {}", rule.data)
             }

@@ -10,14 +10,20 @@ const BAD_NAME: &str = "func BadName():\n\tpass\n";
 /// Not UTF-8: gdlint stops at this file with a traceback.
 const UNDECODABLE: &[u8] = b"var \xff = 1\n";
 
+/// An empty directory of its own for the test named `name`.
+fn temp_project(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("gdlint-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
 /// A fresh directory holding 40 files `f00.gd` to `f39.gd`, `code_of` giving each one's bytes.
 fn project_of_40_files(
     name: &str,
     code_of: impl Fn(usize) -> Vec<u8>,
 ) -> (std::path::PathBuf, Vec<String>) {
-    let dir = std::env::temp_dir().join(format!("gdlint-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = temp_project(name);
     let names: Vec<String> = (0..40).map(|i| format!("f{i:02}.gd")).collect();
     for (i, file) in names.iter().enumerate() {
         std::fs::write(dir.join(file), code_of(i)).unwrap();
@@ -91,19 +97,19 @@ fn a_panic_surfaces_after_the_reports_before_it() {
     assert_eq!(reported_files(&stderr), expected, "{stderr}");
 }
 
-/// Nested parens deep enough to overflow a 2 MiB rayon worker stack but not the main thread's 8 MiB.
+/// Freeing a tree this deep one call per level overflows a macOS debug build's 8 MiB worker stack.
 const NESTED_PARENS: usize = 40_000;
+/// The comparison check does use stack for each level. In a debug build this depth overflows rayon's
+/// default 2 MiB worker stack but not the 8 MiB one gdlint asks for.
+const COMPARED_PARENS: usize = 6_000;
 
-#[test]
-fn deeply_nested_code_lints_without_overflowing_a_worker() {
-    let dir = std::env::temp_dir().join(format!("gdlint-deep-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let code = format!(
-        "func f():\n\tvar x = {}1{}\n",
-        "(".repeat(NESTED_PARENS),
-        ")".repeat(NESTED_PARENS)
-    );
+fn nested_parens(depth: usize) -> String {
+    format!("{}1{}", "(".repeat(depth), ")".repeat(depth))
+}
+
+/// Lints `code` as `deep.gd` in its own directory, named after `test`: stdout, stderr and the status.
+fn lint_deep(test: &str, code: &str) -> (String, String, i32) {
+    let dir = temp_project(test);
     std::fs::write(dir.join("deep.gd"), code).unwrap();
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let status = run(
@@ -114,10 +120,25 @@ fn deeply_nested_code_lints_without_overflowing_a_worker() {
         &mut err,
     )
     .unwrap();
-    let stderr = String::from_utf8(err).unwrap();
+    let text = |bytes| String::from_utf8(bytes).unwrap();
+    (text(out), text(err), status)
+}
+
+#[test]
+fn deeply_nested_code_lints_without_overflowing_a_worker() {
+    let code = format!("func f():\n\tvar x = {}\n", nested_parens(NESTED_PARENS));
     let expected = "deep.gd:2: Error: Max allowed line length (100) exceeded (max-line-length)\nFailure: 1 problem found\n";
     assert_eq!(
-        (out.as_slice(), stderr.as_str(), status),
-        (&b""[..], expected, 1)
+        lint_deep("deep", &code),
+        (String::new(), expected.to_owned(), 1)
     );
+}
+
+#[test]
+fn deeply_nested_comparisons_fit_a_worker_stack() {
+    let side = nested_parens(COMPARED_PARENS);
+    let code = format!("func f():\n\tvar x = {side} == {side}\n");
+    let (out, err, status) = lint_deep("compared", &code);
+    assert_eq!((out.as_str(), status), ("", 1));
+    assert!(err.contains("deep.gd:2: Error: Redundant comparison (comparison-with-itself)"));
 }
