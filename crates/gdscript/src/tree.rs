@@ -71,6 +71,19 @@ impl Tree {
     }
 }
 
+impl Drop for Tree {
+    /// Frees the trees below from a list. The drop Rust generates calls itself for each level, so deeply
+    /// nested source would overflow the stack.
+    fn drop(&mut self) {
+        let mut pending = std::mem::take(&mut self.children);
+        while let Some(node) = pending.pop() {
+            if let Node::Tree(mut tree) = node {
+                pending.append(&mut tree.children);
+            }
+        }
+    }
+}
+
 pub struct TopDown<'a> {
     stack: Vec<&'a Tree>,
 }
