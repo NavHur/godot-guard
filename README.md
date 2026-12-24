@@ -127,9 +127,10 @@ Each step in the third phase gets a fresh user-data directory (`XDG_DATA_HOME`,
 and `HOME` on macOS), removed afterwards, so concurrent Godot runs, including
 those a test command starts, do not share state. A step's output is held and
 printed as one block when it finishes, framed by `== NAME` and then
-`== NAME passed in Xs` or `== NAME failed after Xs`. On the first failure in a
-phase no new step starts; running ones finish and print; every failed step is
-listed, and later phases are skipped. Ctrl-C or SIGTERM kills the child
+`== NAME passed in Xs` or `== NAME failed after Xs`. A phase's first
+N steps, one per worker, always run. On the first failure in a phase no other
+step starts; running ones finish and print; every failed step is listed, and
+later phases are skipped. Ctrl-C or SIGTERM kills the child
 processes and exits 128 plus the signal number.
 
 ### Sharded tests

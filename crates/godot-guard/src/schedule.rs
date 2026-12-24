@@ -104,46 +104,71 @@ fn run_phases(steps: &[Step], jobs: usize, out: &Out) -> Result<Vec<String>> {
     Ok(Vec::new())
 }
 
-/// At most `jobs` steps at once, started in order and printed as they finish. After the first failure no
-/// new step starts; running ones finish and print. Returns the failed steps' names.
+/// At most `jobs` steps at once, started in order and printed as they finish. The first `jobs` steps always
+/// run. After the first failure no other step starts; running ones finish and print. Returns the failed
+/// steps' names.
 pub fn run_concurrent(steps: &[&Step], jobs: usize, out: &Out) -> Result<Vec<String>> {
-    let stop = AtomicBool::new(false);
-    let next = AtomicUsize::new(0);
+    let queue = Queue {
+        steps,
+        jobs,
+        next: AtomicUsize::new(0),
+        stop: AtomicBool::new(false),
+    };
     let (sender, receiver) = mpsc::channel();
     thread::scope(|scope| {
         for _ in 0..jobs.min(steps.len()) {
             let sender = sender.clone();
-            let (stop, next) = (&stop, &next);
-            scope.spawn(move || work(steps, next, stop, &sender, out));
+            let queue = &queue;
+            scope.spawn(move || work(queue, &sender, out));
         }
         drop(sender);
-        collect(receiver, &stop, out)
+        collect(receiver, &queue, out)
     })
 }
 
-type Received = Result<Option<Outcome>>;
+/// A phase's steps, claimed in order by its workers.
+struct Queue<'q, 'a> {
+    steps: &'q [&'q Step<'a>],
+    jobs: usize,
+    next: AtomicUsize,
+    stop: AtomicBool,
+}
 
-/// A worker: run the steps nobody has taken, sending each outcome.
-fn work(
-    steps: &[&Step],
-    next: &AtomicUsize,
-    stop: &AtomicBool,
-    sender: &mpsc::Sender<Received>,
-    out: &Out,
-) {
-    while let Some(step) = steps.get(next.fetch_add(1, Ordering::SeqCst)) {
+impl<'q, 'a> Queue<'q, 'a> {
+    /// The next step to run, or None when none is left or the queue has stopped. A worker was free for each
+    /// of the first `jobs` steps from the start, so a stop does not hold those back: whether they run must
+    /// not depend on how soon their worker's thread gets going.
+    fn claim(&self) -> Option<&'q Step<'a>> {
+        let index = self.next.fetch_add(1, Ordering::SeqCst);
+        if index >= self.jobs && self.stop.load(Ordering::SeqCst) {
+            return None;
+        }
+        self.steps.get(index).copied()
+    }
+
+    fn stop(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+    }
+}
+
+type Received = Result<Outcome>;
+
+/// A worker: run the steps it claims, sending each outcome. A step that fails or crashes stops the queue
+/// before this worker claims another.
+fn work(queue: &Queue, sender: &mpsc::Sender<Received>, out: &Out) {
+    while let Some(step) = queue.claim() {
+        let received = run_captured(step, out);
+        if !matches!(&received, Ok(outcome) if outcome.status == 0) {
+            queue.stop();
+        }
         // The receiver outlives every worker, so a send never fails.
-        let _ = sender.send(run_captured(step, stop, out));
+        let _ = sender.send(received);
     }
 }
 
 /// Print each outcome as it arrives; the failed steps' names. After an error the rest are dropped unprinted
 /// and the error is returned.
-fn collect(
-    receiver: mpsc::Receiver<Received>,
-    stop: &AtomicBool,
-    out: &Out,
-) -> Result<Vec<String>> {
+fn collect(receiver: mpsc::Receiver<Received>, queue: &Queue, out: &Out) -> Result<Vec<String>> {
     let mut failed = Vec::new();
     let mut error = None;
     for received in receiver {
@@ -155,7 +180,7 @@ fn collect(
             Ok(None) => {}
             Err(raised) => {
                 // 0.4.0 re-raises it here; the steps still running finish unprinted.
-                stop.store(true, Ordering::SeqCst);
+                queue.stop();
                 error = Some(raised);
             }
         }
@@ -163,20 +188,15 @@ fn collect(
     error.map_or(Ok(failed), Err)
 }
 
-/// Print a finished step's block. Its name if it failed; None if it passed or never started.
+/// Print a finished step's block. Its name if it failed.
 fn record(received: Received, out: &Out) -> Result<Option<String>> {
-    let Some(outcome) = received? else {
-        return Ok(None);
-    };
+    let outcome = received?;
     print_block(&outcome, out)?;
     Ok((outcome.status != 0).then_some(outcome.name))
 }
 
-/// The step with its output captured, or None when a failure has already stopped the phase.
-fn run_captured(step: &Step, stop: &AtomicBool, out: &Out) -> Result<Option<Outcome>> {
-    if stop.load(Ordering::SeqCst) {
-        return Ok(None);
-    }
+/// The step with its output captured.
+fn run_captured(step: &Step, out: &Out) -> Result<Outcome> {
     let mut output = String::new();
     let began = Instant::now();
     let status = {
@@ -186,16 +206,13 @@ fn run_captured(step: &Step, stop: &AtomicBool, out: &Out) -> Result<Option<Outc
         drop(isolated);
         status?
     };
-    if status != 0 {
-        stop.store(true, Ordering::SeqCst);
-    }
     let elapsed = began.elapsed().as_secs_f64();
-    Ok(Some(Outcome {
+    Ok(Outcome {
         name: step.name.clone(),
         status,
         output,
         elapsed,
-    }))
+    })
 }
 
 /// One step's output, framed by its name and how it ended.

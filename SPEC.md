@@ -238,8 +238,9 @@ Run from anywhere inside the repo; the root is the nearest directory holding
     the config order is the schedule. Check runs in a thread.
   - A step in a parallel phase has its output captured and printed as one
     block when it finishes: `== NAME`, the output, then `== NAME passed in Xs`
-    or `== NAME failed after Xs`. On the first failure in a phase no new step
-    starts, running steps finish and print, every failed step is named in a
+    or `== NAME failed after Xs`. A phase's first N steps, one per worker,
+    always run. On the first failure in a phase no other step starts, running
+    steps finish and print, every failed step is named in a
     `== failed: NAME, ...` line, and the gate exits 1 without running later
     phases.
   - Each step in phase (3), a Godot process or a test command, gets a fresh
