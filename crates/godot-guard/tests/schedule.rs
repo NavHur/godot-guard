@@ -162,6 +162,35 @@ fn no_new_step_starts_after_a_failure() {
 }
 
 #[test]
+fn the_first_jobs_steps_all_run_even_when_one_fails_at_once() {
+    // Every step fails at once, so a failure lands before most of the workers have looked for one.
+    let log = Mutex::new(Vec::new());
+    let names: Vec<String> = (0..32).map(|i| format!("s{i}")).collect();
+    let steps: Vec<Step> = names
+        .iter()
+        .map(|name| fake(name, Phase::Prepare, 1, &log, &[]))
+        .collect();
+    let refs: Vec<&Step> = steps.iter().collect();
+    let mut failed = run_concurrent(&refs, refs.len(), &|_: &str| Ok(())).unwrap();
+    failed.sort_by_key(|name| names.iter().position(|other| other == name));
+    assert_eq!(failed, names);
+}
+
+#[test]
+fn no_new_step_starts_after_a_crash() {
+    let log = Mutex::new(Vec::new());
+    let crash = Step::new(
+        "crash",
+        Phase::Prepare,
+        Box::new(|_, _| Err(Failure::Crash("broken".into()))),
+    );
+    let later = fake("later", Phase::Prepare, 0, &log, &[]);
+    let raised = run_concurrent(&[&crash, &later], 1, &|_: &str| Ok(())).unwrap_err();
+    assert_eq!(raised.to_string(), "broken");
+    assert!(logged(&log).is_empty());
+}
+
+#[test]
 fn running_steps_finish_and_print_after_a_failure() {
     // `bad` fails only once `slow` is running, so `slow` is in flight when the failure lands.
     let started = AtomicBool::new(false);
