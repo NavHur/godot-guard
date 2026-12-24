@@ -10,14 +10,20 @@ const BAD_NAME: &str = "func BadName():\n\tpass\n";
 /// Not UTF-8: gdlint stops at this file with a traceback.
 const UNDECODABLE: &[u8] = b"var \xff = 1\n";
 
+/// An empty directory of its own for the test named `name`.
+fn temp_project(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("gdlint-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
 /// A fresh directory holding 40 files `f00.gd` to `f39.gd`, `code_of` giving each one's bytes.
 fn project_of_40_files(
     name: &str,
     code_of: impl Fn(usize) -> Vec<u8>,
 ) -> (std::path::PathBuf, Vec<String>) {
-    let dir = std::env::temp_dir().join(format!("gdlint-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = temp_project(name);
     let names: Vec<String> = (0..40).map(|i| format!("f{i:02}.gd")).collect();
     for (i, file) in names.iter().enumerate() {
         std::fs::write(dir.join(file), code_of(i)).unwrap();
@@ -91,7 +97,7 @@ fn a_panic_surfaces_after_the_reports_before_it() {
     assert_eq!(reported_files(&stderr), expected, "{stderr}");
 }
 
-/// Freeing a tree this deep one call per level overflows a debug build's 8 MiB worker stack.
+/// Freeing a tree this deep one call per level overflows a macOS debug build's 8 MiB worker stack.
 const NESTED_PARENS: usize = 40_000;
 /// The comparison check does use stack for each level. In a debug build this depth overflows rayon's
 /// default 2 MiB worker stack but not the 8 MiB one gdlint asks for.
@@ -103,9 +109,7 @@ fn nested_parens(depth: usize) -> String {
 
 /// Lints `code` as `deep.gd` in its own directory, named after `test`: stdout, stderr and the status.
 fn lint_deep(test: &str, code: &str) -> (String, String, i32) {
-    let dir = std::env::temp_dir().join(format!("gdlint-{test}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = temp_project(test);
     std::fs::write(dir.join("deep.gd"), code).unwrap();
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let status = run(

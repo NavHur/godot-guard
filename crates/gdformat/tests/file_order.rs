@@ -104,7 +104,8 @@ fn in_place_a_file_named_twice_is_reformatted_once() {
     );
 }
 
-/// Between the 2 MiB worker stack (overflows from about 11,000) and the 8 MiB one (from about 45,000).
+/// In a macOS debug build, gdformat's own recursion at this depth overflows rayon's default 2 MiB
+/// worker stack but not the 8 MiB one gdformat asks for.
 const NESTED_PARENS: usize = 25_000;
 
 #[test]

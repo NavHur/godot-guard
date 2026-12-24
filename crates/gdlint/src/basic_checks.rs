@@ -48,11 +48,13 @@ fn unnecessary_pass_check(subtrees: &[&Tree]) -> Vec<Problem> {
 }
 
 /// `remove_outer_parentheses` from `gdtoolkit/formatter/expression_utils.py`.
-fn remove_outer_parentheses(expression: &Node) -> &Node {
-    match expression {
-        Node::Tree(tree) if tree.data == "par_expr" => remove_outer_parentheses(&tree.children[0]),
-        _ => expression,
+fn remove_outer_parentheses(mut expression: &Node) -> &Node {
+    while let Node::Tree(tree) = expression
+        && tree.data == "par_expr"
+    {
+        expression = &tree.children[0];
     }
+    expression
 }
 
 const ASSIGNED_EXPRESSIONS: [&str; 6] = [
