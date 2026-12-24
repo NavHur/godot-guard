@@ -31,7 +31,8 @@ total, and don't claim the shards' time as godot-guard's.
   times, in three processes (gdformat, gdlint, check).
 - Files are processed in parallel (rayon); output stays in 0.4.0's order.
 - Godot steps (import, analyzer, test shards, smoke) are spawned and scheduled
-  as 0.4.0 does (`schedule.py`, `tools.py`), with the same diagnostics rule.
+  as 0.4.0 does (`schedule.py`, `tools.py`), with the same diagnostics rule,
+  except as listed under Allowed deviations.
 
 ## Crates
 
@@ -89,6 +90,10 @@ Allowed deviations:
   A `test-commands` entry that runs `godot-guard run` then lets the nested
   guard kill its own Godot session instead of orphaning it. Meanwhile a run
   whose child ended, or that would start one, waits for the stop's exit.
+- In a parallel phase the first `jobs` steps always run, even after an early
+  failure, and a step that crashes stops the queue before its worker claims
+  another. 0.4.0 can skip one of the former, or start another step after the
+  latter, depending on thread timing.
 
 Config files (`.gdlintrc`, `gdformatrc`) are read by one PyYAML 1.1 port in
 `pycompat::yaml`, which refuses merge keys (`<<`) and the tags PyYAML's
