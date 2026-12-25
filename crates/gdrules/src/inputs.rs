@@ -70,12 +70,7 @@ impl Inputs {
 pub fn exported_variables(body: &Tree) -> Vec<&Tree> {
     let mut exported = false;
     let mut found = Vec::new();
-    for child in body.subtrees() {
-        // A static variable wraps its `class_var_stmt`.
-        let child = match child.data {
-            "static_class_var_stmt" => child_tree(child, 0),
-            _ => child,
-        };
+    for child in body.subtrees().map(without_static) {
         exported = match child.data {
             "annotation" => exported || is_export(child),
             "class_var_stmt" if exported => {
@@ -86,6 +81,14 @@ pub fn exported_variables(body: &Tree) -> Vec<&Tree> {
         };
     }
     found
+}
+
+/// A static variable wraps its `class_var_stmt`.
+fn without_static(statement: &Tree) -> &Tree {
+    match statement.data {
+        "static_class_var_stmt" => child_tree(statement, 0),
+        _ => statement,
+    }
 }
 
 pub fn variable_name(variable: &Tree) -> &str {
