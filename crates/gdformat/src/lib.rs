@@ -1,4 +1,4 @@
-//! gdformat: byte-identical to gdtoolkit 4.5.0's formatter.
+//! gdformat: gdtoolkit 4.5.0's formatter, byte for byte except the deviations docs/rust-port.md allows.
 //!
 //! One module per module of `gdtoolkit/formatter`, with the Python's names. The formatter reads the trees
 //! `gdscript` parses; `node` adds the fake trees gdtoolkit builds while formatting. The Python behavior the

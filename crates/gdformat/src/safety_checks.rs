@@ -16,7 +16,7 @@ pub enum SafetyViolation {
     TreeInvariantViolation,
     /// Formatting the formatted code changes it again.
     FormattingStabilityViolation,
-    /// A comment of the given code is in none of the formatted code's comments.
+    /// A comment of the given code has no text of its own in the formatted code's comments.
     CommentPersistenceViolation { missing_comment: String },
 }
 
@@ -105,18 +105,29 @@ pub fn check_comment_persistence(
     given_code_comment_parse_tree: &Tree,
     formatted_code_comment_parse_tree: &Tree,
 ) -> Result<(), SafetyViolation> {
-    let comments_after_formatting = gather_comments(formatted_code_comment_parse_tree);
-    for original_comment in gather_comments(given_code_comment_parse_tree) {
-        if !comments_after_formatting
-            .iter()
-            .any(|comment| comment.contains(&original_comment))
-        {
+    let mut unclaimed = gather_comments(formatted_code_comment_parse_tree);
+    let mut originals = gather_comments(given_code_comment_parse_tree);
+    // Longest first, so a comment never claims the text of a longer one that holds it.
+    originals.sort_by_key(|comment| std::cmp::Reverse(comment.len()));
+    for original_comment in originals {
+        if !claim(&mut unclaimed, &original_comment) {
             return Err(SafetyViolation::CommentPersistenceViolation {
                 missing_comment: original_comment,
             });
         }
     }
     Ok(())
+}
+
+/// Take one occurrence of `original` out of `unclaimed`. It may be part of a comment: the formatter joins
+/// the inline comments of a statement it puts on one line.
+fn claim(unclaimed: &mut [String], original: &str) -> bool {
+    let Some(comment) = unclaimed.iter_mut().find(|c| c.contains(original)) else {
+        return false;
+    };
+    // No comment holds a line break, so no later claim can span the gap.
+    *comment = comment.replacen(original, "\n", 1);
+    true
 }
 
 /// A tree after gdtoolkit's `LoosenTreeTransformer`: what formatting may change is normalized away.
@@ -215,11 +226,6 @@ fn asless_actual_neg_expr(tree: &Tree, args: Vec<Loose>) -> Loose {
     }
 }
 
-fn string(tree: &Tree) -> Loose {
-    let token = tree.children[0].as_token().expect("string without a token");
-    Loose::Str(expression_to_str(&Ex::Token(token)))
-}
-
 fn signal_stmt(mut args: Vec<Loose>) -> Loose {
     if args.len() > 1 && matches!(&args[1], Loose::Tree { children, .. } if children.is_empty()) {
         args.pop();
@@ -230,9 +236,10 @@ fn signal_stmt(mut args: Vec<Loose>) -> Loose {
 fn loosen_tree(tree: &Tree) -> Loose {
     let args: Vec<Loose> = tree.children.iter().map(loosen).collect();
     match tree.data {
-        "par_expr" | "par_pattern" => args.into_iter().next().expect("empty parentheses"),
+        "par_expr" | "par_pattern" | "string" | "rstring" => {
+            args.into_iter().next().expect("a tree without its child")
+        }
         "asless_actual_neg_expr" => asless_actual_neg_expr(tree, args),
-        "string" | "rstring" => string(tree),
         "signal_stmt" => signal_stmt(args),
         "start" | "class_def" => tree_of(tree.data, without_annotations(args)),
         "inline_property_body" => tree_of("inline_property_body", Vec::new()),
@@ -243,9 +250,15 @@ fn loosen_tree(tree: &Tree) -> Loose {
 fn loosen(node: &Node) -> Loose {
     match node {
         Node::Tree(tree) => loosen_tree(tree),
-        Node::Token(token) => Loose::Token {
-            kind: token.kind,
-            value: token.value.clone(),
+        // Some trees, `unique_node_path` among them, hold a string token with no `string` tree.
+        Node::Token(token) => match token.kind {
+            "LONG_STRING" | "REGULAR_STRING" | "LONG_RSTRING" | "REGULAR_RSTRING" => {
+                Loose::Str(expression_to_str(&Ex::Token(token)))
+            }
+            kind => Loose::Token {
+                kind,
+                value: token.value.clone(),
+            },
         },
     }
 }

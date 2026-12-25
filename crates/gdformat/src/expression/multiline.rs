@@ -67,7 +67,7 @@ const OPERATOR_CHAIN_EXPRESSIONS: &[&str] = &[
     "attr_pattern",
 ];
 
-/// The rest of gdtoolkit's `handlers` dict of `_format_foldable_to_multiple_lines`.
+/// The rest of gdtoolkit's `handlers` dict of `_format_foldable_to_multiple_lines`, plus `enum_element`, which it lacks.
 const HANDLERS: &[(&str, FoldHandler)] = &[
     (
         "assnmnt_expr",

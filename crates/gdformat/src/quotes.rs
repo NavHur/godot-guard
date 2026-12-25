@@ -1,4 +1,4 @@
-//! String literals with the quotes gdformat prefers: `"`, or `'` when the text holds more `"` than `'`.
+//! String literals rewritten with the quotes gdformat prefers, without changing their value.
 //! gdtoolkit replaces text without reading escapes, so some of its literals don't parse or change value.
 
 const LONG_QUOTE: &str = "'''";
@@ -42,6 +42,7 @@ fn first_char(literal: &str) -> char {
     literal.chars().next().expect("an empty string literal")
 }
 
+/// `"`, or `'` when the text holds more `"` than `'`.
 fn preferred_quote(body: &str) -> char {
     if body.matches('"').count() <= body.matches('\'').count() {
         '"'
@@ -57,21 +58,22 @@ fn requoted(body: &str, source: char) -> String {
     let mut literal = String::from(target);
     let mut chars = body.chars();
     while let Some(c) = chars.next() {
-        if c == '\\' {
-            let escaped = chars.next();
-            if source == target || escaped != Some(source) {
-                literal.push(c);
-            }
-            literal.extend(escaped);
-            continue;
+        match c {
+            '\\' => push_escape(&mut literal, chars.next(), source, target),
+            c if c == target => literal.extend(['\\', c]),
+            c => literal.push(c),
         }
-        if c == target {
-            literal.push('\\');
-        }
-        literal.push(c);
     }
     literal.push(target);
     literal
+}
+
+/// Writes the escape of `escaped`, bare when it only escaped the `source` quote, which `target` replaces.
+fn push_escape(literal: &mut String, escaped: Option<char>, source: char, target: char) {
+    if source == target || escaped != Some(source) {
+        literal.push('\\');
+    }
+    literal.extend(escaped);
 }
 
 /// Whether `body` holds `quote` without a backslash before it.

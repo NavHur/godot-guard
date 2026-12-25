@@ -47,3 +47,34 @@ fn a_project_can_turn_the_checks_off() {
     assert_eq!(repo.run(&["format"]).status, 0);
     assert_eq!(script(&repo), "@export var x = 1\n");
 }
+
+#[test]
+fn format_refuses_to_drop_a_comment_whose_text_another_comment_holds() {
+    for (first, second) in [("# why", "# why"), ("# why", "# why not")] {
+        let source = format!("@export {first}\nvar x = 1\n{second}\nvar y = 2\n");
+        let repo = repo(None);
+        repo.write("a.gd", &source);
+        let ran = repo.run(&["format"]);
+        assert_eq!(ran.status, 1, "{second}");
+        assert!(ran.stderr.contains(MISSING), "{}", ran.stderr);
+        assert_eq!(script(&repo), source);
+    }
+}
+
+#[test]
+fn format_keeps_inline_comments_it_joins_onto_one_line() {
+    let repo = repo(None);
+    repo.write("a.gd", "var x = [  # why\n\t1,  # why\n]\n");
+    let ran = repo.run(&["format"]);
+    assert_eq!(ran.status, 0, "{}", ran.stderr);
+    assert_eq!(script(&repo).matches("# why").count(), 2);
+}
+
+#[test]
+fn format_requotes_a_unique_node_path() {
+    let repo = repo(None);
+    repo.write("a.gd", "var a = %'q'\nvar b = $%'q'\n");
+    let ran = repo.run(&["format"]);
+    assert_eq!(ran.status, 0, "{}", ran.stderr);
+    assert_eq!(script(&repo), "var a = %\"q\"\nvar b = $%\"q\"\n");
+}

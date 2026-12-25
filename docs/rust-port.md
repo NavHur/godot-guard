@@ -98,6 +98,9 @@ Allowed deviations:
   writes `'\"\''` as `"\\"'"`, which does not parse, and drops backslashes from
   raw strings. A `'''` string that holds a newline keeps its quotes.
 - An enum value too long for its line folds. gdtoolkit crashes on it.
+- The comment safety check needs a separate match in the output for each
+  comment, standalone `gdformat` with `safety_checks: true` included.
+  gdtoolkit lets one output comment stand for any number that it contains.
 - `format` and the gate run gdformat's safety checks unless `gdformatrc` sets
   `safety_checks: false`. 0.4.0 runs them only when it is set to true, as
   standalone `gdformat` and the Python oracle still do.
