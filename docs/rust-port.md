@@ -94,6 +94,16 @@ Allowed deviations:
   failure, and a step that crashes stops the queue before its worker claims
   another. 0.4.0 can skip one of the former, or start another step after the
   latter, depending on thread timing.
+- gdformat changes a string's quotes without changing its value. gdtoolkit
+  writes `'\"\''` as `"\\"'"`, which does not parse, and drops backslashes from
+  raw strings. A `'''` string that holds a newline keeps its quotes.
+- An enum value too long for its line folds. gdtoolkit crashes on it.
+- The comment safety check needs a separate match in the output for each
+  comment, standalone `gdformat` with `safety_checks: true` included.
+  gdtoolkit lets one output comment stand for any number that it contains.
+- `format` and the gate run gdformat's safety checks unless `gdformatrc` sets
+  `safety_checks: false`. 0.4.0 runs them only when it is set to true, as
+  standalone `gdformat` and the Python oracle still do.
 
 Config files (`.gdlintrc`, `gdformatrc`) are read by one PyYAML 1.1 port in
 `pycompat::yaml`, which refuses merge keys (`<<`) and the tags PyYAML's

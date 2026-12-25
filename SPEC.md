@@ -184,7 +184,8 @@ Run from anywhere inside the repo; the root is the nearest directory holding
   keys they do not know and refuse a version they do not.
 - `godot-guard baseline [--init [--force]]`: as above.
 - `godot-guard format [FILE...]`: `gdformat` in write mode on the files or
-  paths. For the pre-commit skill's format step.
+  paths, with its safety checks on (see README.md). For the pre-commit skill's
+  format step.
 - `godot-guard lint [-v] [FILE...]` (0.8.0): `gdlint` on the selected files,
   as the gate's lint step runs it. gdlint reads the nearest `gdlintrc` or
   `.gdlintrc` above the root; without one it uses the fleet policy, gdlint's

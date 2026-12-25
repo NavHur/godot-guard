@@ -14,8 +14,8 @@ pub const DEFAULT_CONFIG_YAML: &str = "excluded_directories: !!set\n  .git: null
 pub struct Config {
     /// Directory names `find_gd_files_from_paths` doesn't descend into.
     pub excluded_directories: Vec<String>,
-    /// The entry's Python truthiness: gdformat runs the checks when it is truthy, and the default, None,
-    /// is not.
+    /// The entry's Python truthiness. gdformat's default, None, is falsy; here a null entry takes the
+    /// caller's default.
     pub safety_checks: bool,
     pub use_spaces: Option<usize>,
     pub line_length: i64,
@@ -48,20 +48,20 @@ pub fn find_config_file(start: &Path) -> Option<PathBuf> {
     None
 }
 
-/// The config at `path`, or the defaults when there is none.
-pub fn load_config(path: Option<&Path>) -> Result<Config, String> {
+/// The config at `path`, with `defaults` for what it leaves out or when there is none.
+pub fn load_config(path: Option<&Path>, defaults: &Config) -> Result<Config, String> {
     let Some(path) = path else {
-        return Ok(Config::default());
+        return Ok(defaults.clone());
     };
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    parse_config(&text).map_err(|e| format!("{}: {e}", path.display()))
+    parse_config(&text, defaults).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-pub fn parse_config(text: &str) -> Result<Config, String> {
+pub fn parse_config(text: &str, defaults: &Config) -> Result<Config, String> {
     let Some(Value::Dict(entries)) = yaml::load(text).map_err(|e| e.to_string())? else {
         return Err("the config is not a mapping".to_owned());
     };
-    let mut config = Config::default();
+    let mut config = defaults.clone();
     for (key, value) in entries {
         let Value::Str(name) = key else { continue };
         read_entry(&mut config, &name, &value)?;
@@ -73,7 +73,7 @@ pub fn parse_config(text: &str) -> Result<Config, String> {
 fn read_entry(config: &mut Config, name: &str, value: &Value) -> Result<(), String> {
     match name {
         "excluded_directories" => config.excluded_directories = string_set(value)?,
-        "safety_checks" => config.safety_checks = truthy(value),
+        "safety_checks" if *value != Value::Null => config.safety_checks = truthy(value),
         "use_spaces" => config.use_spaces = optional_count(value)?,
         "line_length" => config.line_length = integer(value)?,
         _ => {}
@@ -135,6 +135,10 @@ fn optional_count(value: &Value) -> Result<Option<usize>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn parse_config(text: &str) -> Result<Config, String> {
+        super::parse_config(text, &Config::default())
+    }
 
     #[test]
     fn default_dump_reads_as_the_defaults() {
