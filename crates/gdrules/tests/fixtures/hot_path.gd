@@ -41,4 +41,3 @@ class Inner:
 		var r := self.get_node_or_null("R")
 
 @export_storage var _stored := 5
-@export_tool_button("Bake") var _bake := Callable()

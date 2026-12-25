@@ -1,6 +1,7 @@
 //! What counts as a script's Inputs: 0.4.0's interface cases, and declarations that span or share lines.
 
 use gdrules::inputs::Inputs;
+use gdrules::patterns::private_exports;
 
 fn inputs(source: &str) -> Inputs {
     let tree = gdscript::parse(source).unwrap_or_else(|error| panic!("{source}: {error}"));
@@ -84,6 +85,18 @@ fn an_annotation_that_sets_no_value_is_not_an_export() {
         "@export_tool_button(\"Bake\") var bake = _bake\n",
     );
     assert_eq!(exports(source), ["third"]);
+}
+
+#[test]
+fn an_annotation_that_sets_no_value_is_not_a_private_export() {
+    let source = concat!(
+        "@export_storage var _stored\n",
+        "@export_tool_button(\"Bake\") var _bake := Callable()\n",
+        "@export var _shown\n",
+    );
+    let tree = gdscript::parse(source).expect("parse");
+    let flagged: Vec<usize> = private_exports(&tree).iter().map(|(at, _)| *at).collect();
+    assert_eq!(flagged, [3]);
 }
 
 #[test]
