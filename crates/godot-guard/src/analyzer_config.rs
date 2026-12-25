@@ -13,6 +13,7 @@ use crate::config::{Config, Level, matches};
 use crate::error::{Failure, Result};
 use crate::godot_warnings::{ERROR, REQUIRED};
 use crate::rules::Problem;
+use crate::selection;
 use pycompat::{builtins, string};
 
 pub const PROJECT: &str = "project.godot";
@@ -118,7 +119,13 @@ fn directory_rules_off(lines: &[(usize, &str)], config: &Config) -> Vec<Finding>
 /// a scanned path.
 fn entries_off(entries: &str, line: usize, config: &Config) -> Vec<Finding> {
     let off_under_scan = |entry: &regex::Captures| {
-        &entry[2] == "0" && !matches(&format!("{}/", &entry[1]), &config.exclude)
+        let directory = match entry[1].trim_end_matches('/') {
+            "" => ".",
+            directory => directory,
+        };
+        &entry[2] == "0"
+            && selection::overlaps_paths(config, directory)
+            && !matches(&format!("{directory}/"), &config.exclude)
     };
     DIRECTORY_ENTRY
         .captures_iter(entries)

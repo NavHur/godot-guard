@@ -7,11 +7,16 @@ use std::fmt;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-use crate::config::{Config, matches};
+use crate::config::{CONFIG_NAME, Config, matches};
 use crate::error::{Failure, Result};
 use crate::tools::git;
+use pycompat::builtins;
 
 const SYMLINK_MODE: &str = "120000";
+
+/// A name no exclude pattern would spell out, standing for any script later added to a directory.
+/// ceiling: a negated class like `[!_]*.gd` matches it too; compare patterns if a config needs one.
+const ANY_SCRIPT: &str = "\u{1}any script\u{1}.gd";
 
 /// Which scripts a command asks for.
 #[derive(Clone, Copy)]
@@ -75,13 +80,66 @@ impl Scope {
     }
 }
 
-/// Resolve the requested scope. Reading the index or walking the working tree can fail.
+/// Resolve the requested scope. A configured path that can select no script, reading the index, or walking the
+/// working tree can fail.
 pub fn resolve(config: &Config, selection: Selection) -> Result<Scope> {
+    config
+        .paths
+        .iter()
+        .try_for_each(|path| require_selectable(config, path))?;
     match selection {
         Selection::Files([]) => Ok(Scope::new(scanned_files(config)?, Extent::Every)),
         Selection::Files(files) => arguments(config, files),
         Selection::Staged => staged(config),
     }
+}
+
+/// Scanning a path that selects no script finds nothing, and a check over nothing passes. An existing
+/// directory without scripts yet is fine.
+fn require_selectable(config: &Config, path: &str) -> Result<()> {
+    let Some(problem) = unselectable(config, path) else {
+        return Ok(());
+    };
+    Err(Failure::Config(format!(
+        "{CONFIG_NAME}: paths: {} {problem}",
+        builtins::repr(path)
+    )))
+}
+
+/// Why no script can come from the `paths` entry `path`. One that cannot be inspected is left to the walk.
+fn unselectable(config: &Config, path: &str) -> Option<String> {
+    let meta = match config.root.join(path).metadata() {
+        Ok(meta) => meta,
+        Err(error) => return is_missing(&error).then(|| missing_problem(path)),
+    };
+    if !meta.is_dir() && !(meta.is_file() && path.ends_with(".gd")) {
+        return Some("is not a .gd script".to_owned());
+    }
+    skip_reason(config, path, meta.is_dir())
+        .or_else(|| {
+            meta.is_dir()
+                .then(|| any_script_skip_reason(config, path))?
+        })
+        .map(|reason| format!("selects nothing: {reason}"))
+}
+
+/// Why no script added to `directory` would be scanned.
+fn any_script_skip_reason(config: &Config, directory: &str) -> Option<&'static str> {
+    let script = if directory == "." {
+        ANY_SCRIPT.to_owned()
+    } else {
+        format!("{directory}/{ANY_SCRIPT}")
+    };
+    skip_reason(config, &script, false)
+}
+
+fn missing_problem(path: &str) -> String {
+    let hint = if path.contains(['*', '?', '[']) {
+        "; paths takes directories and files, not globs"
+    } else {
+        ""
+    };
+    format!("does not exist{hint}")
 }
 
 /// The scanned scripts among `files` (paths relative to the working directory).
@@ -230,9 +288,23 @@ pub fn is_scanned(config: &Config, relative: &str) -> bool {
     if !is_script(relative) || matches(relative, &config.exclude) {
         return false;
     }
-    config.paths.iter().any(|p| {
-        p == "." || relative == p || relative.starts_with(&format!("{}/", p.trim_end_matches('/')))
-    })
+    config.paths.iter().any(|path| is_within(relative, path))
+}
+
+/// Whether a root-relative path is `directory` or below it; `.` is the root.
+fn is_within(relative: &str, directory: &str) -> bool {
+    directory == "."
+        || relative
+            .strip_prefix(directory)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// Whether a root-relative directory holds, or is inside, a configured path.
+pub fn overlaps_paths(config: &Config, directory: &str) -> bool {
+    config
+        .paths
+        .iter()
+        .any(|path| is_within(directory, path) || is_within(path, directory))
 }
 
 /// Every scanned script, repo-relative and sorted.

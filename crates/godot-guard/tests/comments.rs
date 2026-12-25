@@ -43,3 +43,13 @@ fn license_text_is_exempt() {
         "var a := 1\n# Copyright (c) 2026 Someone\n# Permission is granted\n# to anyone at all\n";
     assert!(comments::long_comments(source, 2).is_empty());
 }
+
+#[test]
+fn hash_lines_inside_a_string_are_not_comments() {
+    let source = "var a := \"\"\"\n# one\n# two\n# three\n\"\"\"\n# x\n# y\n# z\n";
+    let lines: Vec<usize> = comments::long_comments(source, 2)
+        .iter()
+        .map(|c| c.line)
+        .collect();
+    assert_eq!(lines, [6]);
+}

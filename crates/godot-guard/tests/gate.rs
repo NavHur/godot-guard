@@ -25,6 +25,7 @@ fn analyzer_copy(call: &str, root: &str) -> String {
 #[test]
 fn runs_every_step_in_order() {
     let shim = Shim::new();
+    shim.repo.write("scripts/a.gd", CLEAN);
     shim.repo.write(
         ".godot-guard.yml",
         "paths: [scripts, .]\nexclude: [addons/**]\n\

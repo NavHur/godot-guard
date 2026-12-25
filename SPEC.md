@@ -42,7 +42,8 @@ hexstead (`PedroNavHur/hexstead`) and wingmen (`PedroNavHur/heavenrest`).
   `complexity_gdscript.py`, `godot_interface.py`, the GDScript parts of
   `long_comments.py`). The complexity scores must match
   `complexity_gdscript.py` exactly on every function of hexstead and wingmen
-  (parity test, below). The interface counts must match `godot_interface.py`.
+  (parity test, below). The interface counts must match `godot_interface.py`, except for the
+  deviations docs/rust-port.md allows.
 
 ## Config: `.godot-guard.yml` at the repo root
 
