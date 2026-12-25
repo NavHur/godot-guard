@@ -91,6 +91,14 @@ smoke, for checks that need the imported project, such as a script that calls
 
 Output lines are `path:line: message (rule)`.
 
+### gdformat safety checks
+
+`format` and the gate's format step run gdformat's safety checks on each script
+they would change. If the new text drops a comment, parses to different code, or
+changes again when formatted, the script fails and `format` does not write it.
+Move the comment the formatter cannot keep to its own line above the statement.
+`safety_checks: false` in the project's `gdformatrc` turns the checks off.
+
 ### gdlint policy
 
 `lint` and the gate's lint step read the nearest `gdlintrc` or `.gdlintrc`,

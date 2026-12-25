@@ -126,6 +126,16 @@ pub struct Io<'a> {
 /// gdformat's `main`, run in `cwd`; returns the exit status, or the error writing to stdout. Writes to
 /// stderr are best-effort.
 pub fn run(args: &[String], cwd: &Path, io: &mut Io) -> io::Result<i32> {
+    run_with_defaults(args, cwd, &Config::default(), io)
+}
+
+/// `run` with `defaults` for what the project's config leaves out.
+pub fn run_with_defaults(
+    args: &[String],
+    cwd: &Path,
+    defaults: &Config,
+    io: &mut Io,
+) -> io::Result<i32> {
     let arguments = match parse_arguments(args) {
         Ok(arguments) => arguments,
         Err(exit) => return exit.print(io),
@@ -137,7 +147,7 @@ pub fn run(args: &[String], cwd: &Path, io: &mut Io) -> io::Result<i32> {
         scripts: cwd,
         config: cwd,
     };
-    format_paths(&arguments, roots, io)
+    format_paths(&arguments, roots, defaults, io)
 }
 
 /// Where gdformat reads the scripts, and where its config search starts. They differ for a temporary
@@ -148,19 +158,29 @@ pub struct Roots<'a> {
 }
 
 /// `gdformat --check PATHS`: the paths read below `roots.scripts`, with the config found from
-/// `roots.config`; returns the exit status, or the error writing to stdout.
-pub fn check_paths(paths: &[String], roots: Roots<'_>, io: &mut Io) -> io::Result<i32> {
+/// `roots.config` over `defaults`; returns the exit status, or the error writing to stdout.
+pub fn check_paths(
+    paths: &[String],
+    roots: Roots<'_>,
+    defaults: &Config,
+    io: &mut Io,
+) -> io::Result<i32> {
     let arguments = Arguments {
         paths: paths.to_vec(),
         check: true,
         ..Arguments::default()
     };
-    format_paths(&arguments, roots, io)
+    format_paths(&arguments, roots, defaults, io)
 }
 
 /// Load the config, then format or check the paths `arguments` names.
-fn format_paths(arguments: &Arguments, roots: Roots<'_>, io: &mut Io) -> io::Result<i32> {
-    let config = match load_config(find_config_file(roots.config).as_deref()) {
+fn format_paths(
+    arguments: &Arguments,
+    roots: Roots<'_>,
+    defaults: &Config,
+    io: &mut Io,
+) -> io::Result<i32> {
+    let config = match load_config(find_config_file(roots.config).as_deref(), defaults) {
         Ok(config) => config,
         Err(error) => {
             let _ = writeln!(io.stderr, "gdformat: cannot read the config: {error}");

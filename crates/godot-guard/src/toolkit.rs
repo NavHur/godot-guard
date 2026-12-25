@@ -44,6 +44,14 @@ pub fn fleet_policy() -> Fallback {
     }
 }
 
+/// gdformat's defaults, with its safety checks on: output that drops a comment is an error, not written.
+fn format_defaults() -> gdformat::config::Config {
+    gdformat::config::Config {
+        safety_checks: true,
+        ..Default::default()
+    }
+}
+
 /// One of two writers onto a shared buffer.
 struct Merged<'a>(&'a RefCell<Vec<u8>>);
 
@@ -132,7 +140,9 @@ pub fn gdformat(args: &[String], root: &Path, echo: Option<Echo>) -> Result<i32>
     let captured = echo.is_some();
     let (mut piped, mut terminal) = (io::empty(), io::stdin());
     let stdin: &mut dyn io::Read = if captured { &mut piped } else { &mut terminal };
-    run_gdformat(echo, stdin, |io| gdformat::cli::run(args, root, io))
+    run_gdformat(echo, stdin, |io| {
+        gdformat::cli::run_with_defaults(args, root, &format_defaults(), io)
+    })
 }
 
 /// `gdformat --check` over selected scripts read below `scripts`, with the config gdformat finds from
@@ -147,7 +157,8 @@ pub fn gdformat_check(
         return Ok(0);
     }
     run_gdformat(echo, &mut io::empty(), |io| {
-        gdformat::cli::check_paths(paths, gdformat::cli::Roots { scripts, config }, io)
+        let roots = gdformat::cli::Roots { scripts, config };
+        gdformat::cli::check_paths(paths, roots, &format_defaults(), io)
     })
 }
 
