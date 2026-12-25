@@ -38,6 +38,25 @@ fn counts_exports_signals_and_setup_parameters() {
 }
 
 #[test]
+fn abstract_setup_methods_count_their_parameters() {
+    let sources = [
+        "@abstract func setup(a, b)\n",
+        "@abstract\nfunc setup(a, b) -> void\n",
+        "@abstract func configure(a: int, b: int) -> void\n",
+        "@abstract\nfunc _init(a, b)\n",
+    ];
+    for source in sources {
+        assert_eq!(inputs(source).total(), 2, "{source}");
+    }
+}
+
+#[test]
+fn an_exported_static_variable_counts() {
+    let source = "@export static var a = 1\n@export\nstatic var b: int\nstatic var c\nvar d\n";
+    assert_eq!(exports(source), ["a", "b"]);
+}
+
+#[test]
 fn an_export_annotation_may_share_the_line_or_sit_above_or_span_lines() {
     let source = concat!(
         "@export var inline\n",

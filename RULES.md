@@ -98,9 +98,10 @@ its own line. A file that fails to parse keeps its entries.
   `ResourceLoader`, in a hot function. `preload` is resolved at compile time
   and passes. pedro-best-practices `godot/load-in-hot-path`.
 - **private-export**: a class variable named with a leading `_` under an
-  `@export` annotation of any kind except group, subgroup, category, and
-  `export_storage`, which the inspector does not show, so a private name is
-  its purpose.
+  `@export` annotation of any kind except group, subgroup, category,
+  `export_storage`, and `export_tool_button`. The inspector does not show a
+  storage variable, so a private name is its purpose; a tool button runs editor
+  code, and a parent sets no value through it.
 - **self-assign**: `x = x`, the two sides equal as parse trees (`self.a =
   self.a` too). Compound assignment (`x += x`) passes.
 - **per-frame-allocation**: an array or dictionary literal or a `.new()` call

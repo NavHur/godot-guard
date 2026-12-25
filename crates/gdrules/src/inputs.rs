@@ -71,6 +71,11 @@ pub fn exported_variables(body: &Tree) -> Vec<&Tree> {
     let mut exported = false;
     let mut found = Vec::new();
     for child in body.subtrees() {
+        // A static variable wraps its `class_var_stmt`.
+        let child = match child.data {
+            "static_class_var_stmt" => child_tree(child, 0),
+            _ => child,
+        };
         exported = match child.data {
             "annotation" => exported || is_export(child),
             "class_var_stmt" if exported => {
@@ -124,7 +129,7 @@ fn function_header(statement: &Tree) -> Option<&Tree> {
     }
     statement
         .iter_topdown()
-        .find(|node| node.data == "func_header")
+        .find(|node| matches!(node.data, "func_header" | "abstract_func_header"))
 }
 
 fn parameter_names(header: &Tree) -> Vec<String> {
