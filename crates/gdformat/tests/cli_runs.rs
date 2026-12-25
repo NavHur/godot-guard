@@ -257,3 +257,15 @@ fn raw_strings_keep_every_character() {
         assert_eq!(requoted(literal), expected, "{literal}");
     }
 }
+
+#[test]
+fn a_long_enum_value_folds_after_its_name() {
+    let sum = ["1111111111111111111111"; 5].join(" + ");
+    let folded = ["1111111111111111111111"; 5].join("\n\t\t+ ");
+    let formatted = format_stdin(&format!("enum E {{ A = {sum}, B }}\n"));
+    assert_eq!(
+        formatted,
+        format!("enum E {{\n\tA = (\n\t\t{folded}\n\t),\n\tB\n}}\n")
+    );
+    assert_eq!(format_stdin(&formatted), formatted);
+}

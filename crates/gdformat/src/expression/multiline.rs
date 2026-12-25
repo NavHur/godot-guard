@@ -93,6 +93,7 @@ const HANDLERS: &[(&str, FoldHandler)] = &[
     ("string", format_string_to_multiple_lines),
     ("dict", format_dict_to_multiple_lines),
     ("enum_body", format_dict_to_multiple_lines),
+    ("enum_element", format_enum_element_to_multiple_lines),
     ("dict_pattern", format_dict_to_multiple_lines),
     ("c_dict_element", format_kv_pair_to_multiple_lines),
     ("eq_dict_element", format_kv_pair_to_multiple_lines),
@@ -279,6 +280,22 @@ fn format_assignment_expression_to_multiple_lines<'a>(
         expression_context.suffix_line,
     );
     format_concrete(&expression.child(2), &new_expression_context, context)
+}
+
+/// `NAME = value`, or the name alone. gdtoolkit has no handler for it and crashes.
+fn format_enum_element_to_multiple_lines<'a>(
+    expression: &Ex<'a>,
+    expression_context: &ExpressionContext,
+    context: &Context<'a>,
+) -> FormattedLines {
+    if expression.len() == 1 {
+        return format_concrete(&expression.child(0), expression_context, context);
+    }
+    let mut value_context = expression_context.clone();
+    value_context
+        .prefix_string
+        .push_str(&format!("{} = ", expression_to_str(&expression.child(0))));
+    format_standalone_expression(&expression.child(1), &value_context, context)
 }
 
 fn format_func_arg_to_multiple_lines<'a>(
