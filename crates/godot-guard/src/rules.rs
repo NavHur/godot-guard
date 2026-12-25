@@ -5,10 +5,11 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use gdrules::complexity::{self, Function};
+use gdrules::inputs::Inputs;
 use gdrules::patterns;
 use rayon::prelude::*;
 
@@ -16,10 +17,9 @@ use crate::catalogue::Rule;
 use crate::comments;
 use crate::config::{Boundary, Config, matches};
 use crate::error::{Failure, Result};
-use crate::interface::{self, Surface};
 use crate::parse::Parsed;
+use crate::resource_map::ResourceMap;
 use crate::scripts::Scripts;
-use crate::selection::walk_scripts;
 use pycompat::string;
 
 /// What a rule found. Its level comes from the rule's setting when `check` reports it.
@@ -111,65 +111,6 @@ pub struct FileResult {
     pub items: Vec<Item>,
     pub problems: Vec<Problem>,
     pub parsed: bool,
-}
-
-/// Interface surfaces of scripts by root-relative path and by class_name, for the Resource exclusion.
-///
-/// Every script under the root is read when `paths` is None; unreadable scripts are skipped.
-pub struct Surfaces {
-    by_path: HashMap<String, Surface>,
-    by_class: HashMap<String, Surface>,
-}
-
-impl Surfaces {
-    pub fn new(scripts: &Scripts, root: &Path, paths: Option<Vec<String>>) -> Surfaces {
-        let read = read_surfaces(
-            scripts,
-            root,
-            paths.unwrap_or_else(|| walk_scripts(root, root)),
-        );
-        let by_class = classes(&read);
-        Surfaces {
-            by_path: read.into_iter().map(|s| (s.path.clone(), s)).collect(),
-            by_class,
-        }
-    }
-
-    /// Read `paths` under `root` over the current scripts; their paths and class_names win.
-    pub fn overlay(&mut self, scripts: &Scripts, root: &Path, paths: Vec<String>) {
-        let read = read_surfaces(scripts, root, paths);
-        self.by_class.extend(classes(&read));
-        self.by_path
-            .extend(read.into_iter().map(|s| (s.path.clone(), s)));
-    }
-
-    /// The script's surface, or None for a Resource script.
-    pub fn surface(&mut self, surface: Surface) -> Option<Surface> {
-        self.by_path
-            .entry(surface.path.clone())
-            .or_insert_with(|| surface.clone());
-        (!interface::is_resource(&surface, &self.by_class, &self.by_path)).then_some(surface)
-    }
-}
-
-/// Surfaces of the readable scripts, in `paths` order.
-fn read_surfaces(scripts: &Scripts, root: &Path, paths: Vec<String>) -> Vec<Surface> {
-    let absolute: Vec<PathBuf> = paths.iter().map(|relative| root.join(relative)).collect();
-    let texts = scripts.texts(&absolute);
-    paths
-        .into_par_iter()
-        .zip(texts)
-        .filter_map(|(relative, text)| Some(interface::parse(&relative, &text.ok()?)))
-        .collect()
-}
-
-/// By class_name; a later script wins a repeated name.
-fn classes(surfaces: &[Surface]) -> HashMap<String, Surface> {
-    surfaces
-        .iter()
-        .filter(|s| !s.class_name.is_empty())
-        .map(|s| (s.class_name.clone(), s.clone()))
-        .collect()
 }
 
 fn function_metrics(path: &str, name: &str, function: &Function) -> Vec<Item> {
@@ -340,13 +281,14 @@ fn forbidden_message(
     }))
 }
 
-/// Everything but the interface item, which waits for the Resource map.
+/// Everything but the interface item, which waits for the Resource map, and the Inputs it counts: None for
+/// a script that does not parse.
 fn analyze_one(
     config: &Config,
     path: &str,
     source: &str,
     parsed: &Parsed,
-) -> Result<(FileResult, Surface)> {
+) -> Result<(FileResult, Option<Inputs>)> {
     let mut result = FileResult {
         path: path.to_owned(),
         items: Vec::new(),
@@ -358,14 +300,27 @@ fn analyze_one(
     result
         .problems
         .extend(boundary_problems(config, path, source)?);
-    Ok((result, interface::parse(path, source)))
+    let inputs = match parsed {
+        Parsed::Tree(tree) => Some(Inputs::of(tree)),
+        Parsed::Error { .. } => None,
+    };
+    Ok((result, inputs))
+}
+
+fn interface_item(path: &str, inputs: &Inputs) -> Item {
+    let total = inputs.total();
+    let label = match total {
+        0 => "0 inputs".to_owned(),
+        _ => format!("{total} inputs ({})", inputs.describe()),
+    };
+    Item::of_file(Rule::INTERFACE_CAP, path, total, label, vec![])
 }
 
 /// Analyze the root-relative `paths`, in order.
 pub fn analyze(
     config: &Config,
     paths: &[String],
-    surfaces: &mut Surfaces,
+    resources: &mut ResourceMap,
     scripts: &Scripts,
 ) -> Result<Vec<FileResult>> {
     let absolute: Vec<PathBuf> = paths.iter().map(|path| config.root.join(path)).collect();
@@ -376,24 +331,20 @@ pub fn analyze(
         .map(|(text, path)| text.map_err(|e| Failure::crash(path.display(), e)))
         .collect::<Result<_>>()?;
     let trees = scripts.trees(&absolute, &texts);
-    let analyzed: Vec<(FileResult, Surface)> = (paths, &texts, &trees)
+    let analyzed: Vec<(FileResult, Option<Inputs>)> = (paths, &texts, &trees)
         .into_par_iter()
         .map(|(path, text, parsed)| analyze_one(config, path, text, parsed))
         .collect::<Result<_>>()?;
     Ok(analyzed
         .into_iter()
-        .map(|(mut result, surface)| {
-            if let Some(surface) = surfaces.surface(surface) {
-                let total = surface.total();
-                let detail = if total > 0 {
-                    format!(" ({})", surface.describe())
-                } else {
-                    String::new()
-                };
-                let label = format!("{total} inputs{detail}");
-                let item = Item::of_file(Rule::INTERFACE_CAP, &result.path, total, label, vec![]);
-                result.items.push(item);
-            }
+        .zip(&texts)
+        .map(|((mut result, inputs), text)| {
+            // Asked for every script, since asking adds a script the map lacks.
+            let exempt = resources.is_resource(&result.path, text);
+            let counted = inputs.filter(|_| !exempt);
+            result
+                .items
+                .extend(counted.map(|inputs| interface_item(&result.path, &inputs)));
             result
         })
         .collect())

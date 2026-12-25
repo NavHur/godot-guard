@@ -32,11 +32,13 @@ set to warn or off ([SPEC.md](SPEC.md), "Ratchet baseline").
   where they disagree, follow `long_comments.py`, except for the deviations
   docs/rust-port.md allows. Key: `path` (the count of
   long comments in the file).
-- **interface-cap**: top-level `@export` vars (not group/subgroup/category),
-  `signal`s, and parameters of `_init`, `setup`, `configure`. Scripts whose
+- **interface-cap**: top-level `@export` vars (not group/subgroup/category,
+  `@export_storage`, or `@export_tool_button`), `signal`s, and parameters of
+  `_init`, `setup`, `configure`, counted on the parse tree. Scripts whose
   `extends` chain reaches `Resource` through the repo's `class_name`s and
-  `extends` paths are excluded. Strings and comments are not read as code. So the whole repo's `extends`/`class_name` map is read even when
-  checking a subset. Key: `path`.
+  `extends` paths are excluded, so the whole repo's `extends`/`class_name`
+  map is read even when checking a subset. A script that does not parse has
+  only its `parse-error`. Key: `path`.
 - **nested-ternary**: a conditional expression with another conditional in
   its condition or either branch, including parenthesized forms. Report the
   outer one once. Never baselined. Warns by default; `error` fails the run.
@@ -96,9 +98,10 @@ its own line. A file that fails to parse keeps its entries.
   `ResourceLoader`, in a hot function. `preload` is resolved at compile time
   and passes. pedro-best-practices `godot/load-in-hot-path`.
 - **private-export**: a class variable named with a leading `_` under an
-  `@export` annotation of any kind except group, subgroup, category, and
-  `export_storage`, which the inspector does not show, so a private name is
-  its purpose.
+  `@export` annotation of any kind except group, subgroup, category,
+  `export_storage`, and `export_tool_button`. The inspector does not show a
+  storage variable, so a private name is its purpose; a tool button runs editor
+  code, and a parent sets no value through it.
 - **self-assign**: `x = x`, the two sides equal as parse trees (`self.a =
   self.a` too). Compound assignment (`x += x`) passes.
 - **per-frame-allocation**: an array or dictionary literal or a `.new()` call

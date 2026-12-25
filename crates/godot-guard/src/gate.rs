@@ -177,7 +177,7 @@ fn godot_step<'a>(plan: &'a Plan<'a>, name: String, args: Vec<String>) -> Step<'
 fn check_step(plan: &Plan, echo: Option<Echo>) -> Result<i32> {
     let config = plan.sources.config();
     let request = Request {
-        surfaces: plan.sources.resource_map(plan.scripts)?,
+        resources: plan.sources.resource_map(plan.scripts)?,
         as_json: false,
     };
     let (status, text) = check::check(config, plan.scope, request, plan.scripts)?;
@@ -199,7 +199,7 @@ fn write_analyzer() -> Result<(Scratch, PathBuf)> {
 fn empty_fast_gate(config: &Config, scope: &Scope) -> Result<i32> {
     if !config.baseline {
         let request = Request {
-            surfaces: None,
+            resources: None,
             as_json: false,
         };
         let (status, text) = check::check(config, scope, request, &Scripts::new())?;

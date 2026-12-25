@@ -9,7 +9,8 @@ use crate::catalogue::Rule;
 use crate::config::{BASELINE_NAME, CONFIG_NAME, Config, Level};
 use crate::error::Result;
 use crate::json::{self, Json};
-use crate::rules::{self, FileResult, Problem, Surfaces};
+use crate::resource_map::ResourceMap;
+use crate::rules::{self, FileResult, Problem};
 use crate::scripts::Scripts;
 use crate::selection::{Scope, Selection, resolve};
 
@@ -18,14 +19,14 @@ const JSON_VERSION: i64 = 1;
 pub fn measure(
     config: &Config,
     paths: &[String],
-    surfaces: Option<Surfaces>,
+    resources: Option<ResourceMap>,
     scripts: &Scripts,
 ) -> Result<Vec<FileResult>> {
     if paths.is_empty() {
         return Ok(Vec::new());
     }
-    let mut surfaces = surfaces.unwrap_or_else(|| Surfaces::new(scripts, &config.root, None));
-    rules::analyze(config, paths, &mut surfaces, scripts)
+    let mut resources = resources.unwrap_or_else(|| ResourceMap::new(scripts, &config.root, None));
+    rules::analyze(config, paths, &mut resources, scripts)
 }
 
 fn problems_of(
@@ -65,7 +66,7 @@ fn at_levels(config: &Config, problems: Vec<Problem>) -> Vec<Reported> {
 #[derive(Default)]
 pub struct Request {
     /// The Resource map, read from the root's scripts when None.
-    pub surfaces: Option<Surfaces>,
+    pub resources: Option<ResourceMap>,
     pub as_json: bool,
 }
 
@@ -80,7 +81,7 @@ pub fn check(
     let paths = &scope.scripts;
     let subset: Option<HashSet<String>> =
         (!scope.is_full()).then(|| paths.iter().cloned().collect());
-    let results = measure(config, paths, request.surfaces, scripts)?;
+    let results = measure(config, paths, request.resources, scripts)?;
     let judge = Judge::new(config)?;
     let mut found = problems_of(&judge, &results, subset.as_ref());
     if scope.is_full() {

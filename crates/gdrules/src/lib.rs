@@ -1,7 +1,8 @@
-//! godot-guard's rules that read the parse tree: complexity scores, nested ternaries, and syntax patterns.
+//! godot-guard's rules that read the parse tree: complexity scores, nested ternaries, syntax patterns, and
+//! a script's Inputs.
 //!
-//! Ports `complexity.py`, `patterns.py`, and the piece of `interface.py` they use, module for module.
+//! Ports `complexity.py` and `patterns.py` module for module, and what `interface.py` counts.
 
 pub mod complexity;
-pub mod interface;
+pub mod inputs;
 pub mod patterns;
