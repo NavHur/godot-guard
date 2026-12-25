@@ -108,6 +108,10 @@ Allowed deviations:
   config error; 0.4.0 scans nothing there and passes. A boundary's `paths` drop
   a leading `./`, as `paths` does. `analyzer-config` reports a
   `directory_rules` entry only where it overlaps `paths`.
+- `interface-cap` and `long-comment` do not read strings and comments as code.
+  `interface-cap` also finds a Resource parent named by a path or after an
+  annotation, and counts a signal or setup method after an annotation. 0.4.0
+  and pedro-best-practices do neither.
 
 Config files (`.gdlintrc`, `gdformatrc`) are read by one PyYAML 1.1 port in
 `pycompat::yaml`, which refuses merge keys (`<<`) and the tags PyYAML's

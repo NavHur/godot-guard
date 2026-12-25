@@ -104,7 +104,11 @@ fn first_code_line(lines: &[&str], comments: &[Comment]) -> usize {
 
 /// Comments over `cap` prose lines, outside the file header block.
 pub fn long_comments(source: &str, cap: i64) -> Vec<Comment> {
-    let lines = string::splitlines(source);
+    let source = map_tokens(source, |token| match token.starts_with('#') {
+        true => token.to_owned(),
+        false => token.replace('#', " "),
+    });
+    let lines = string::splitlines(&source);
     let comments = comment_runs(&lines);
     let first_code = first_code_line(&lines, &comments);
     comments
@@ -117,16 +121,35 @@ pub fn long_comments(source: &str, cap: i64) -> Vec<Comment> {
         .collect()
 }
 
+/// The source with each comment and string literal replaced by what `replace` makes of it.
+fn map_tokens(source: &str, replace: impl Fn(&str) -> String) -> String {
+    CODE_TOKEN
+        .replace_all(source, |found: &regex::Captures| replace(&found[0]))
+        .into_owned()
+}
+
 /// The source with every comment removed and strings and line breaks kept.
 pub fn strip_comments(source: &str) -> String {
-    CODE_TOKEN
-        .replace_all(source, |found: &regex::Captures| {
-            let token = &found[0];
-            if token.starts_with('#') {
-                String::new()
-            } else {
-                token.to_owned()
-            }
-        })
-        .into_owned()
+    map_tokens(source, |token| match token.starts_with('#') {
+        true => String::new(),
+        false => token.to_owned(),
+    })
+}
+
+/// The source with spaces for comments and string contents: line breaks, the quotes around a string, and
+/// the byte offset of everything left stay the same.
+pub fn blank_text(source: &str) -> String {
+    map_tokens(source, |token| {
+        let kept: &[char] = match token.starts_with('#') {
+            true => &[],
+            false => &['"', '\'', '\n'],
+        };
+        token
+            .chars()
+            .map(|c| match kept.contains(&c) {
+                true => c.to_string(),
+                false => " ".repeat(c.len_utf8()),
+            })
+            .collect()
+    })
 }
