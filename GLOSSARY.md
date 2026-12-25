@@ -35,6 +35,14 @@ _Avoid_: surfaces (an implementation name)
 
 ### Checking
 
+**Inputs**:
+What a parent decides when it uses a script, and what the interface cap limits:
+the script's exported variables, its signals, and the parameters of its
+`_init`, `setup` and `configure` methods. `@export_storage` and
+`@export_tool_button` variables are not **Inputs**: a parent sets no value
+through them. A script that does not parse has none to measure.
+_Avoid_: surface, interface (that is a module's)
+
 **Baseline**:
 The committed file recording over-limit measurements for ratcheted rules.
 New or worse violations fail `check`. When an in-scope violation improves or

@@ -9,7 +9,7 @@ use std::ops::Index;
 use gdscript::{Node, Tree};
 
 use crate::complexity::{child_tree, first_name, line};
-use crate::interface::is_export_annotation;
+use crate::inputs::{exported_variables, variable_name};
 
 pub const FRAME_FUNCTIONS: [&str; 2] = ["_process", "_physics_process"];
 pub const HOT_FUNCTIONS: [&str; 7] = [
@@ -42,8 +42,6 @@ pub const HOT_RULES: [&str; 3] = [
     "load-in-hot-path",
     "per-frame-allocation",
 ];
-/// Hidden from the inspector, so a private name is their purpose.
-pub const STORAGE_EXPORTS: [&str; 1] = ["export_storage"];
 
 /// Baselined per file, counted like long-comment: rule -> the noun its count labels.
 pub const COUNTED: [(&str, &str); 4] = [
@@ -194,39 +192,12 @@ pub fn hot_hits(tree: &Tree) -> Hits {
     found
 }
 
-pub fn is_export(annotation: &Tree) -> bool {
-    // A tree's str() never starts with "export", so a tree child reads like no name.
-    let name = annotation
-        .children
-        .first()
-        .and_then(Node::as_token)
-        .map_or("", |token| token.value.as_str());
-    is_export_annotation(name) && !STORAGE_EXPORTS.contains(&name)
-}
-
-/// `class_var_stmt` nodes in one class body that carry an @export annotation.
-pub fn exported_variables(body: &Tree) -> Vec<&Tree> {
-    let mut exported = false;
-    let mut found = Vec::new();
-    for child in body.subtrees() {
-        exported = match child.data {
-            "annotation" => exported || is_export(child),
-            "class_var_stmt" if exported => {
-                found.push(child);
-                false
-            }
-            _ => false,
-        };
-    }
-    found
-}
-
 pub fn private_exports(tree: &Tree) -> Vec<Hit> {
     let bodies =
         std::iter::once(tree).chain(tree.iter_topdown().filter(|node| node.data == "class_def"));
     bodies
         .flat_map(exported_variables)
-        .map(|variable| (line(variable), first_name(child_tree(variable, 0))))
+        .map(|variable| (line(variable), variable_name(variable)))
         .filter(|(_, name)| name.starts_with('_'))
         .map(|(line, name)| {
             (
