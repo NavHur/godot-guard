@@ -363,3 +363,23 @@ fn assert_gate_reports_only_the_debt(repo: &Repo) {
     );
     assert!(gate.stdout.contains("1 error, 0 warnings"), "{gate:?}");
 }
+
+#[test]
+fn a_missing_configured_path_leaves_the_baseline_as_it_was() {
+    let busy = Busy::new();
+    busy.record(&[("a.gd::busy", 4)]);
+    let read = || std::fs::read_to_string(busy.repo.path(".godot-guard-baseline.json")).unwrap();
+    let before = read();
+    busy.repo
+        .write(".godot-guard.yml", &format!("{CONFIG}paths: [script]\n"));
+    for args in [&["baseline"][..], &["baseline", "--init", "--force"]] {
+        let ran = busy.repo.run(args);
+        assert_eq!(ran.status, 2, "{args:?}");
+        assert!(
+            ran.stderr.contains("'script' does not exist"),
+            "{}",
+            ran.stderr
+        );
+        assert_eq!(read(), before);
+    }
+}

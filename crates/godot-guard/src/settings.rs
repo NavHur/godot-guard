@@ -129,22 +129,29 @@ fn normalize(path: &str) -> String {
     }
 }
 
-/// An entry of `paths`. No scanned path is absolute or holds `..`, so such an entry would match nothing.
-fn scanned_path(path: &str) -> Result<String> {
-    let path = normalize(path);
+/// No scanned path is absolute or holds `..`, so such an entry of `setting` would match nothing.
+fn require_below_root(path: &str, setting: &str) -> Result<()> {
     let below = !path.starts_with('/') && !path.split('/').any(|part| part == "..");
     expect(below, || {
         format!(
-            "paths: {} must be written as a path below the project root, without '..'",
-            builtins::repr(&path)
+            "{setting}: {} must be written as a path below the project root, without '..'",
+            builtins::repr(path)
         )
-    })?;
+    })
+}
+
+/// An entry of `paths`.
+fn scanned_path(path: &str) -> Result<String> {
+    let path = normalize(path);
+    require_below_root(&path, "paths")?;
     Ok(path)
 }
 
 /// A boundary's path pattern; the root stands for every script.
 fn boundary_path(path: &str, setting: &str) -> Result<Pattern> {
-    match normalize(path).as_str() {
+    let path = normalize(path);
+    require_below_root(&path, setting)?;
+    match path.as_str() {
         "." => glob("**", setting),
         path => glob(path, setting),
     }

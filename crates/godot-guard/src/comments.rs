@@ -104,9 +104,9 @@ fn first_code_line(lines: &[&str], comments: &[Comment]) -> usize {
 
 /// Comments over `cap` prose lines, outside the file header block.
 pub fn long_comments(source: &str, cap: i64) -> Vec<Comment> {
-    let source = map_tokens(source, |token| match token.starts_with('#') {
-        true => token.to_owned(),
-        false => token.replace('#', " "),
+    let source = map_tokens(source, |kind, token| match kind {
+        TokenKind::Comment => token.to_owned(),
+        TokenKind::Text => token.replace('#', " "),
     });
     let lines = string::splitlines(&source);
     let comments = comment_runs(&lines);
@@ -121,28 +121,43 @@ pub fn long_comments(source: &str, cap: i64) -> Vec<Comment> {
         .collect()
 }
 
+/// What `CODE_TOKEN` found.
+#[derive(Clone, Copy)]
+enum TokenKind {
+    Comment,
+    /// A string literal.
+    Text,
+}
+
 /// The source with each comment and string literal replaced by what `replace` makes of it.
-fn map_tokens(source: &str, replace: impl Fn(&str) -> String) -> String {
+fn map_tokens(source: &str, replace: impl Fn(TokenKind, &str) -> String) -> String {
     CODE_TOKEN
-        .replace_all(source, |found: &regex::Captures| replace(&found[0]))
+        .replace_all(source, |found: &regex::Captures| {
+            let token = &found[0];
+            let kind = match token.starts_with('#') {
+                true => TokenKind::Comment,
+                false => TokenKind::Text,
+            };
+            replace(kind, token)
+        })
         .into_owned()
 }
 
 /// The source with every comment removed and strings and line breaks kept.
 pub fn strip_comments(source: &str) -> String {
-    map_tokens(source, |token| match token.starts_with('#') {
-        true => String::new(),
-        false => token.to_owned(),
+    map_tokens(source, |kind, token| match kind {
+        TokenKind::Comment => String::new(),
+        TokenKind::Text => token.to_owned(),
     })
 }
 
-/// The source with spaces for comments and string contents: line breaks, the quotes around a string, and
+/// The source with spaces for comments and string contents: line breaks, quote characters in strings, and
 /// the byte offset of everything left stay the same.
 pub fn blank_text(source: &str) -> String {
-    map_tokens(source, |token| {
-        let kept: &[char] = match token.starts_with('#') {
-            true => &[],
-            false => &['"', '\'', '\n'],
+    map_tokens(source, |kind, token| {
+        let kept: &[char] = match kind {
+            TokenKind::Comment => &[],
+            TokenKind::Text => &['"', '\'', '\n'],
         };
         token
             .chars()

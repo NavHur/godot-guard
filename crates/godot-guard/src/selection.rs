@@ -76,13 +76,13 @@ impl Scope {
     }
 }
 
-/// Resolve the requested scope. A configured path that does not exist, reading the index, or walking the
+/// Resolve the requested scope. A configured path that can select no script, reading the index, or walking the
 /// working tree can fail.
 pub fn resolve(config: &Config, selection: Selection) -> Result<Scope> {
     config
         .paths
         .iter()
-        .try_for_each(|path| require_exists(config, path))?;
+        .try_for_each(|path| require_selectable(config, path))?;
     match selection {
         Selection::Files([]) => Ok(Scope::new(scanned_files(config)?, Extent::Every)),
         Selection::Files(files) => arguments(config, files),
@@ -90,21 +90,37 @@ pub fn resolve(config: &Config, selection: Selection) -> Result<Scope> {
     }
 }
 
-/// Scanning a missing path finds nothing, and a check over nothing passes.
-fn require_exists(config: &Config, path: &str) -> Result<()> {
-    let target = config.root.join(path).metadata();
-    if !target.as_ref().is_err_and(is_missing) {
+/// Scanning a path that selects no script finds nothing, and a check over nothing passes. An existing
+/// directory without scripts yet is fine.
+fn require_selectable(config: &Config, path: &str) -> Result<()> {
+    let Some(problem) = unselectable(config, path) else {
         return Ok(());
+    };
+    Err(Failure::Config(format!(
+        "{CONFIG_NAME}: paths: {} {problem}",
+        builtins::repr(path)
+    )))
+}
+
+/// Why no script can come from the `paths` entry `path`. One that cannot be inspected is left to the walk.
+fn unselectable(config: &Config, path: &str) -> Option<String> {
+    let meta = match config.root.join(path).metadata() {
+        Ok(meta) => meta,
+        Err(error) => return is_missing(&error).then(|| missing_problem(path)),
+    };
+    if meta.is_file() && !path.ends_with(".gd") {
+        return Some("is not a .gd script".to_owned());
     }
+    skip_reason(config, path, meta.is_dir()).map(|reason| format!("selects nothing: {reason}"))
+}
+
+fn missing_problem(path: &str) -> String {
     let hint = if path.contains(['*', '?', '[']) {
         "; paths takes directories and files, not globs"
     } else {
         ""
     };
-    Err(Failure::Config(format!(
-        "{CONFIG_NAME}: paths: {} does not exist{hint}",
-        builtins::repr(path)
-    )))
+    format!("does not exist{hint}")
 }
 
 /// The scanned scripts among `files` (paths relative to the working directory).

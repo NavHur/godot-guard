@@ -29,12 +29,13 @@ set to warn or off ([SPEC.md](SPEC.md), "Ratchet baseline").
   separators, a lone URL or path reference, ticket IDs, `Run:` lines,
   `gdlint:`/`warning_ignore`/`region` directives). Match hexstead's
   `tools/check_gdscript.py` and pedro-best-practices `long_comments.py`;
-  where they disagree, follow `long_comments.py`. Key: `path` (the count of
+  where they disagree, follow `long_comments.py`, except for the deviations
+  docs/rust-port.md allows. Key: `path` (the count of
   long comments in the file).
 - **interface-cap**: top-level `@export` vars (not group/subgroup/category),
   `signal`s, and parameters of `_init`, `setup`, `configure`. Scripts whose
-  `extends` chain reaches `Resource` through the repo's `class_name`s are
-  excluded, so the whole repo's `extends`/`class_name` map is read even when
+  `extends` chain reaches `Resource` through the repo's `class_name`s and
+  `extends` paths are excluded. Strings and comments are not read as code. So the whole repo's `extends`/`class_name` map is read even when
   checking a subset. Key: `path`.
 - **nested-ternary**: a conditional expression with another conditional in
   its condition or either branch, including parenthesized forms. Report the

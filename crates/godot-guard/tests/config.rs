@@ -486,3 +486,14 @@ fn a_repeated_or_dotted_separator_names_the_same_path() {
     let config = repo(&[], Some("paths: [scripts//ui, ./a/./b/]\n")).config();
     assert_eq!(config.paths, ["scripts/ui", "a/b"]);
 }
+
+#[test]
+fn a_boundary_path_outside_the_root_is_an_error() {
+    for path in ["/s/**", "../s/**"] {
+        let error = error_of(&format!(
+            "boundaries: [{{name: domain, paths: ['{path}'], forbid: [x]}}]\n"
+        ));
+        assert!(error.contains("boundary domain paths"), "{error}");
+        assert!(error.contains("below the project root"), "{error}");
+    }
+}

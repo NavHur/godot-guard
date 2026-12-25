@@ -161,3 +161,31 @@ fn a_configured_path_that_does_not_exist_is_an_error_for_every_selection() {
         }
     }
 }
+
+#[test]
+fn a_configured_path_that_can_select_no_script_is_an_error() {
+    let files = [
+        (".hidden/a.gd", CLEAN),
+        ("addons/x/b.gd", CLEAN),
+        ("scripts/notes.txt", ""),
+    ];
+    for (path, reason) in [
+        (".hidden", HIDDEN),
+        ("addons", EXCLUDED),
+        ("addons/x/b.gd", EXCLUDED),
+        ("scripts/notes.txt", "not a .gd script"),
+    ] {
+        let repo = Repo::new(&files, Some(&format!("paths: ['{path}']\n")));
+        let error = resolve(&repo.config(), Selection::Files(&[]))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(path) && error.contains(reason), "{error}");
+    }
+}
+
+#[test]
+fn a_configured_directory_without_scripts_is_valid() {
+    let repo = Repo::new(&[("scripts/notes.txt", "")], Some("paths: [scripts]\n"));
+    let scope = resolve(&repo.config(), Selection::Files(&[])).unwrap();
+    assert_eq!(scope.scripts, Vec::<String>::new());
+}

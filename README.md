@@ -200,8 +200,10 @@ anchors, aliases, and `<<` merge keys; an omitted key or null
 takes the default, and a value of the wrong type is an error.
 
 `paths` lists directories and `.gd` files below the project root. A path that
-does not exist, a glob, an absolute path, or one with `..` is an error, since it
-would scan nothing. `exclude` and a boundary's `paths` take globs.
+does not exist, a glob, an absolute path, one with `..`, a hidden or excluded
+one, or a file that is not a `.gd` script is an error, since it would scan
+nothing. `exclude` and a boundary's `paths` take globs; a boundary path may not
+be absolute or hold `..`.
 
 ```yaml
 paths: [.]

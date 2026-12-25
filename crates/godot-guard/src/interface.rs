@@ -1,4 +1,5 @@
-//! Count a GDScript script's configuration surface, as pedro-best-practices `godot_interface.py` does.
+//! Count a GDScript script's configuration surface. Ported from pedro-best-practices `godot_interface.py`;
+//! docs/rust-port.md lists the differences under Allowed deviations.
 //!
 //! A script's configuration surface is what a parent decides when it uses the script: its top-level
 //! `@export` variables (group, subgroup, and category annotations are not variables), its signals, and
@@ -23,8 +24,7 @@ fn compile(pattern: &str) -> Regex {
 
 static TOKENS: LazyLock<Regex> = LazyLock::new(|| compile(r"[()\[\]{},]"));
 static LINE: LazyLock<Regex> = LazyLock::new(|| compile(r"(?m)^\S.*$"));
-static LEADING_ANNOTATIONS: LazyLock<Regex> =
-    LazyLock::new(|| compile(r"^(?:@\w+(?:\s*\([^()]*\))?\s+)+"));
+static ANNOTATION_HEAD: LazyLock<Regex> = LazyLock::new(|| compile(r"^@\w+(\s*\()?"));
 static EXTENDS: LazyLock<Regex> = LazyLock::new(|| {
     compile(r#"^(?:class_name\s+\w+\s+)?extends\s+((?:"[^"]*"|'[^']*'|\w)[\w.]*)"#)
 });
@@ -39,7 +39,7 @@ static PARAMETER_END: LazyLock<Regex> = LazyLock::new(|| compile(r"[:=\s]"));
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Surface {
     pub path: String,
-    /// The parent's class name, or its root-relative path after `res://`.
+    /// The parent's class name, or its path with the `res://` (or other scheme) prefix.
     pub extends: String,
     pub class_name: String,
     pub signals: Vec<String>,
@@ -102,6 +102,17 @@ fn parameters_after(code: &str, start: usize) -> Vec<String> {
         + code[start..]
             .find('(')
             .expect("the signature's line holds its `(`");
+    let Some(close_at) = closing_paren(code, open_at) else {
+        return Vec::new();
+    };
+    split_top_level(&code[open_at + 1..close_at])
+        .into_iter()
+        .map(|p| PARAMETER_END.splitn(p, 2).next().unwrap_or("").to_owned())
+        .collect()
+}
+
+/// Where the `(` at `open_at` closes, in code whose strings are blank.
+fn closing_paren(code: &str, open_at: usize) -> Option<usize> {
     let mut depth = 0i64;
     for (offset, c) in code[open_at..].char_indices() {
         depth += match c {
@@ -110,14 +121,34 @@ fn parameters_after(code: &str, start: usize) -> Vec<String> {
             _ => 0,
         };
         if depth == 0 {
-            let inside = &code[open_at + 1..open_at + offset];
-            return split_top_level(inside)
-                .into_iter()
-                .map(|p| PARAMETER_END.splitn(p, 2).next().unwrap_or("").to_owned())
-                .collect();
+            return Some(open_at + offset);
         }
     }
-    Vec::new()
+    None
+}
+
+/// The byte length of the annotations, and the space after each, that lead `line`.
+fn annotations_length(line: &str) -> usize {
+    let mut length = 0;
+    while let Some(end) = annotation_end(line, length) {
+        let rest = &line[end..];
+        let space = rest.len() - rest.trim_start().len();
+        if space == 0 {
+            break;
+        }
+        length = end + space;
+    }
+    length
+}
+
+/// Where the annotation starting at `start` ends, its arguments included.
+fn annotation_end(line: &str, start: usize) -> Option<usize> {
+    let head = ANNOTATION_HEAD.captures(&line[start..])?;
+    let end = start + head[0].len();
+    match head.get(1) {
+        Some(_) => closing_paren(line, end - 1).map(|close| close + 1),
+        None => Some(end),
+    }
 }
 
 /// Read the parent, class name, or signal `statement` declares; `written` is its text in the source.
@@ -211,7 +242,7 @@ pub fn parse(path: &str, source: &str) -> Surface {
     let mut pending = Vec::new();
     for found in LINE.find_iter(&code) {
         let line = found.as_str();
-        let annotations = LEADING_ANNOTATIONS.find(line).map_or(0, |a| a.end());
+        let annotations = annotations_length(line);
         let (statement, start) = (&line[annotations..], found.start() + annotations);
         read_header(&mut surface, statement, &source[start..found.end()]);
         pending = read_exports(&mut surface, line, pending);

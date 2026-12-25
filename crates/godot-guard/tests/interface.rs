@@ -126,3 +126,11 @@ fn signature_strings_and_comments_do_not_change_the_parameters() {
         assert_eq!(surface.parameters[0].1, ["a", "b", "c"], "{source}");
     }
 }
+
+#[test]
+fn nested_parentheses_in_an_annotation_do_not_hide_the_declaration() {
+    let source = "@my_ann(Vector2(1, 2)) signal s\n@a(f(\")\")) @b func setup(c):\n\tpass\n";
+    let surface = interface::parse("s.gd", source);
+    assert_eq!(surface.signals, ["s"]);
+    assert_eq!(surface.total(), 2);
+}

@@ -11,7 +11,7 @@ use crate::error::Result;
 use crate::json::{self, Json};
 use crate::rules::{self, FileResult, Problem, Surfaces};
 use crate::scripts::Scripts;
-use crate::selection::{Scope, scanned_files};
+use crate::selection::{Scope, Selection, resolve};
 
 const JSON_VERSION: i64 = 1;
 
@@ -221,9 +221,15 @@ pub fn update_baseline(
     }
 }
 
+/// Every scanned script's measurements, refused as `check` refuses a `paths` entry that selects nothing.
+fn measure_every(config: &Config, scripts: &Scripts) -> Result<Vec<FileResult>> {
+    let every = resolve(config, Selection::Files(&[]))?.scripts;
+    measure(config, &every, None, scripts)
+}
+
 /// Write a baseline of every current violation, and say how many of each rule.
 fn record_all(config: &Config, path: &Path, scripts: &Scripts) -> Result<(i32, String)> {
-    let results = measure(config, &scanned_files(config)?, None, scripts)?;
+    let results = measure_every(config, scripts)?;
     let data = baseline::violations(config, &results);
     baseline::write(path, &data)?;
     let counts: Vec<String> = Rule::baselined()
@@ -233,7 +239,7 @@ fn record_all(config: &Config, path: &Path, scripts: &Scripts) -> Result<(i32, S
 }
 
 fn tighten(config: &Config, path: &Path, scripts: &Scripts) -> Result<(i32, String)> {
-    let results = measure(config, &scanned_files(config)?, None, scripts)?;
+    let results = measure_every(config, scripts)?;
     let (data, changes) = baseline::tighten(config, &baseline::load(path)?, &results);
     let mut out: String = changes.iter().map(|change| format!("{change}\n")).collect();
     if !changes.is_empty() {
