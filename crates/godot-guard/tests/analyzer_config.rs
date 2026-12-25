@@ -233,3 +233,20 @@ fn a_directory_rule_that_keeps_warnings_passes() {
         .is_empty()
     );
 }
+
+#[test]
+fn a_directory_rule_is_reported_only_under_a_configured_path() {
+    let cases = [
+        ("other", 0),
+        ("scripts", 1),
+        ("scripts/ui", 1),
+        ("scripts/ui/hud/", 1),
+        ("scripts/uix", 0),
+        ("", 1),
+    ];
+    for (directory, count) in cases {
+        let rule = format!("gdscript/warnings/directory_rules={{\"res://{directory}\": 0}}");
+        let found = problems(&project(&[&rule]), Some("paths: [scripts/ui]\n"));
+        assert_eq!(found.len(), count, "{directory}");
+    }
+}

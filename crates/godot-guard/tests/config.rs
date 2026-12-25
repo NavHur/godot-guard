@@ -471,3 +471,18 @@ fn the_walk_lists_files_first_then_sorted_subdirectories_skipping_hidden_symlink
         ["alias/d.gd", "alias/links/live.gd", "alias/n/e.gd"]
     );
 }
+
+#[test]
+fn a_path_outside_the_root_is_an_error() {
+    for path in ["/tmp/scripts", "../scripts", "scripts/../scripts"] {
+        let error = error_of(&format!("paths: [{path}]\n"));
+        assert!(error.contains(path), "{error}");
+        assert!(error.contains("below the project root"), "{error}");
+    }
+}
+
+#[test]
+fn a_repeated_or_dotted_separator_names_the_same_path() {
+    let config = repo(&[], Some("paths: [scripts//ui, ./a/./b/]\n")).config();
+    assert_eq!(config.paths, ["scripts/ui", "a/b"]);
+}

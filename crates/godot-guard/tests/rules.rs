@@ -262,3 +262,17 @@ fn unparsable_file_is_one_error() {
         ["parse-error"]
     );
 }
+
+#[test]
+fn a_boundary_path_is_normalized_as_the_other_paths_are() {
+    for path in ["./scripts/**", "scripts//", ".", "./"] {
+        let config_text = format!(
+            "boundaries:\n  - name: domain\n    paths: ['{path}']\n    forbid: [Sprite3D]\n"
+        );
+        let repo = Repo::new(&[("scripts/a.gd", BOUNDARY)], Some(&config_text));
+        let (config, scripts) = (repo.config(), Scripts::new());
+        let mut surfaces = Surfaces::new(&scripts, &repo.root, None);
+        let result = analyze(&config, "scripts/a.gd", &mut surfaces, &scripts);
+        assert!(!boundary_lines(&result).is_empty(), "{path}");
+    }
+}

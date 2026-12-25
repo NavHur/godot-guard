@@ -138,3 +138,26 @@ fn arguments_that_select_nothing_leave_an_empty_subset_without_notes() {
     assert_eq!(scope.extent, Extent::Arguments);
     assert_eq!(scope.skipped, []);
 }
+
+#[test]
+fn a_configured_path_that_does_not_exist_is_an_error_for_every_selection() {
+    for (path, hint) in [("script", ""), ("scripts/**", "not globs")] {
+        let repo = Repo::new(
+            &[("scripts/a.gd", CLEAN)],
+            Some(&format!("paths: ['{path}']\n")),
+        );
+        let files = [repo.path("scripts/a.gd")];
+        for selection in [
+            Selection::Files(&[]),
+            Selection::Files(&files),
+            Selection::Staged,
+        ] {
+            let error = resolve(&repo.config(), selection).unwrap_err().to_string();
+            assert!(
+                error.contains(&format!("'{path}' does not exist")),
+                "{error}"
+            );
+            assert!(error.contains(hint), "{error}");
+        }
+    }
+}

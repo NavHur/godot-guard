@@ -115,15 +115,38 @@ fn whole_count(value: &Value) -> Option<usize> {
     }
 }
 
+/// `path` without empty and `.` components, `.` for the root itself.
 fn normalize(path: &str) -> String {
-    let mut path = string::strip(path).trim_end_matches('/');
-    while let Some(rest) = path.strip_prefix("./") {
-        path = rest;
+    let path = string::strip(path);
+    let parts: Vec<&str> = path
+        .split('/')
+        .filter(|part| !matches!(*part, "" | "."))
+        .collect();
+    match (path.starts_with('/'), parts.is_empty()) {
+        (true, _) => format!("/{}", parts.join("/")),
+        (false, true) => ".".into(),
+        (false, false) => parts.join("/"),
     }
-    if path.is_empty() {
-        ".".into()
-    } else {
-        path.into()
+}
+
+/// An entry of `paths`. No scanned path is absolute or holds `..`, so such an entry would match nothing.
+fn scanned_path(path: &str) -> Result<String> {
+    let path = normalize(path);
+    let below = !path.starts_with('/') && !path.split('/').any(|part| part == "..");
+    expect(below, || {
+        format!(
+            "paths: {} must be written as a path below the project root, without '..'",
+            builtins::repr(&path)
+        )
+    })?;
+    Ok(path)
+}
+
+/// A boundary's path pattern; the root stands for every script.
+fn boundary_path(path: &str, setting: &str) -> Result<Pattern> {
+    match normalize(path).as_str() {
+        "." => glob("**", setting),
+        path => glob(path, setting),
     }
 }
 
@@ -144,8 +167,8 @@ pub fn apply(config: &mut Config, data: Option<Value>) -> Result<()> {
     if let Some(paths) = given(&data, "paths") {
         config.paths = string_list(paths, "paths")?
             .iter()
-            .map(|p| normalize(p))
-            .collect();
+            .map(|p| scanned_path(p))
+            .collect::<Result<_>>()?;
     }
     let exclude = match given(&data, "exclude") {
         Some(exclude) => Some(
@@ -226,7 +249,7 @@ fn boundary(entry: &Value) -> Result<Boundary> {
     )?;
     let paths = paths
         .iter()
-        .map(|p| glob(p, &format!("boundary {name} paths")))
+        .map(|p| boundary_path(p, &format!("boundary {name} paths")))
         .collect::<Result<_>>()?;
     let message = given(entry, "message").map_or_else(String::new, Value::py_str);
     Ok(Boundary {

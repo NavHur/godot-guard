@@ -199,6 +199,10 @@ example (the default is `[]`). Unknown and repeated keys are errors, and so are 
 anchors, aliases, and `<<` merge keys; an omitted key or null
 takes the default, and a value of the wrong type is an error.
 
+`paths` lists directories and `.gd` files below the project root. A path that
+does not exist, a glob, an absolute path, or one with `..` is an error, since it
+would scan nothing. `exclude` and a boundary's `paths` take globs.
+
 ```yaml
 paths: [.]
 exclude: [addons/**, .godot/**]

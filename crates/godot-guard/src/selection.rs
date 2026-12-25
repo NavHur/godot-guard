@@ -7,9 +7,10 @@ use std::fmt;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-use crate::config::{Config, matches};
+use crate::config::{CONFIG_NAME, Config, matches};
 use crate::error::{Failure, Result};
 use crate::tools::git;
+use pycompat::builtins;
 
 const SYMLINK_MODE: &str = "120000";
 
@@ -75,13 +76,35 @@ impl Scope {
     }
 }
 
-/// Resolve the requested scope. Reading the index or walking the working tree can fail.
+/// Resolve the requested scope. A configured path that does not exist, reading the index, or walking the
+/// working tree can fail.
 pub fn resolve(config: &Config, selection: Selection) -> Result<Scope> {
+    config
+        .paths
+        .iter()
+        .try_for_each(|path| require_exists(config, path))?;
     match selection {
         Selection::Files([]) => Ok(Scope::new(scanned_files(config)?, Extent::Every)),
         Selection::Files(files) => arguments(config, files),
         Selection::Staged => staged(config),
     }
+}
+
+/// Scanning a missing path finds nothing, and a check over nothing passes.
+fn require_exists(config: &Config, path: &str) -> Result<()> {
+    let target = config.root.join(path).metadata();
+    if !target.as_ref().is_err_and(is_missing) {
+        return Ok(());
+    }
+    let hint = if path.contains(['*', '?', '[']) {
+        "; paths takes directories and files, not globs"
+    } else {
+        ""
+    };
+    Err(Failure::Config(format!(
+        "{CONFIG_NAME}: paths: {} does not exist{hint}",
+        builtins::repr(path)
+    )))
 }
 
 /// The scanned scripts among `files` (paths relative to the working directory).
@@ -230,9 +253,23 @@ pub fn is_scanned(config: &Config, relative: &str) -> bool {
     if !is_script(relative) || matches(relative, &config.exclude) {
         return false;
     }
-    config.paths.iter().any(|p| {
-        p == "." || relative == p || relative.starts_with(&format!("{}/", p.trim_end_matches('/')))
-    })
+    config.paths.iter().any(|path| is_within(relative, path))
+}
+
+/// Whether a root-relative path is `directory` or below it; `.` is the root.
+fn is_within(relative: &str, directory: &str) -> bool {
+    directory == "."
+        || relative
+            .strip_prefix(directory)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// Whether a root-relative directory holds, or is inside, a configured path.
+pub fn overlaps_paths(config: &Config, directory: &str) -> bool {
+    config
+        .paths
+        .iter()
+        .any(|path| is_within(directory, path) || is_within(path, directory))
 }
 
 /// Every scanned script, repo-relative and sorted.

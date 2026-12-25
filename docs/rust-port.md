@@ -104,6 +104,10 @@ Allowed deviations:
 - `format` and the gate run gdformat's safety checks unless `gdformatrc` sets
   `safety_checks: false`. 0.4.0 runs them only when it is set to true, as
   standalone `gdformat` and the Python oracle still do.
+- An entry of `paths` that does not exist, is absolute, or holds `..` is a
+  config error; 0.4.0 scans nothing there and passes. A boundary's `paths` drop
+  a leading `./`, as `paths` does. `analyzer-config` reports a
+  `directory_rules` entry only where it overlaps `paths`.
 
 Config files (`.gdlintrc`, `gdformatrc`) are read by one PyYAML 1.1 port in
 `pycompat::yaml`, which refuses merge keys (`<<`) and the tags PyYAML's
