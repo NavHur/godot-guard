@@ -24,6 +24,7 @@ mod function_statement_to_str;
 mod node;
 mod parse;
 mod property;
+mod quotes;
 mod safety_checks;
 mod statement_utils;
 mod summary;

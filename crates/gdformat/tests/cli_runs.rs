@@ -217,3 +217,43 @@ fn public_summaries_report_pending_and_completed_formatting() {
         "1 file reformatted, 0 files left unchanged.\n"
     );
 }
+
+/// `literal` as the formatter writes it, which formatting again must not change.
+fn requoted(literal: &str) -> String {
+    let formatted = format_stdin(&format!("var s = {literal}\n"));
+    assert_eq!(format_stdin(&formatted), formatted, "{literal}");
+    formatted["var s = ".len()..].trim_end().to_owned()
+}
+
+#[test]
+fn changing_quotes_escapes_only_the_quotes_that_need_it() {
+    let cases = [
+        (r#"'a'"#, r#""a""#),
+        (r#"'\"\''"#, r#""\"'""#),
+        (r#""\"\"\'""#, r#"'""\''"#),
+        (r#"'a\\\'b'"#, r#""a\\'b""#),
+        (r#"'\\"\\\''"#, r#""\\\"\\'""#),
+        (r#"'''a"b"c'd'''"#, r#"'a"b"c\'d'"#),
+        (r#"&'a\'b'"#, r#"&"a'b""#),
+    ];
+    for (literal, expected) in cases {
+        assert_eq!(requoted(literal), expected, "{literal}");
+    }
+}
+
+#[test]
+fn raw_strings_keep_every_character() {
+    let cases = [
+        (r#"r'ab'"#, r#"r"ab""#),
+        (r#"r'a\'b'"#, r#"r"a\'b""#),
+        (r#"r"a\"b""#, r#"r"a\"b""#),
+        (r#"r"a\"\"b""#, r#"r"a\"\"b""#),
+        (r#"r'a"b'"#, r#"r'a"b'"#),
+        (r#"r'''a\'b'''"#, r#"r"a\'b""#),
+        (r#"r'''a'b"c'''"#, r#"r'''a'b"c'''"#),
+        ("r'''a\nb'''", "r'''a\nb'''"),
+    ];
+    for (literal, expected) in cases {
+        assert_eq!(requoted(literal), expected, "{literal}");
+    }
+}

@@ -3,6 +3,7 @@ use crate::expression_utils::{
 };
 use crate::function_statement_to_str::function_statement_to_str;
 use crate::node::Ex;
+use crate::quotes::{raw_string_literal, string_literal};
 use gdscript::Token;
 
 pub fn standalone_expression_to_str(expression: &Ex) -> String {
@@ -146,10 +147,8 @@ pub fn expression_to_str(expression: &Ex) -> String {
 /// gdtoolkit's `token_handlers`.
 fn token_to_str(token: &Token) -> String {
     match token.kind {
-        "LONG_STRING" => long_string_to_str(&token.value),
-        "LONG_RSTRING" => long_rstring_to_str(&token.value),
-        "REGULAR_STRING" => regular_string_to_str(&token.value),
-        "REGULAR_RSTRING" => regular_rstring_to_str(&token.value),
+        "LONG_STRING" | "REGULAR_STRING" => string_literal(&token.value),
+        "LONG_RSTRING" | "REGULAR_RSTRING" => raw_string_literal(&token.value[1..]),
         _ => token.value.clone(),
     }
 }
@@ -432,36 +431,4 @@ fn lambda_header_to_str(lambda_header: &Ex) -> String {
         String::new()
     };
     format!("func{optional_name}{arguments}{optional_type_hint}:")
-}
-
-fn long_string_to_str(actual_string: &str) -> String {
-    if actual_string.starts_with("'''")
-        && actual_string.ends_with("'''")
-        && actual_string.len() >= 4
-    {
-        return regular_string_to_str(&actual_string[2..actual_string.len() - 2]);
-    }
-    actual_string.to_owned()
-}
-
-fn long_rstring_to_str(actual_string: &str) -> String {
-    long_string_to_str(&actual_string[1..])
-}
-
-fn regular_string_to_str(actual_string: &str) -> String {
-    let mut data = actual_string[1..actual_string.len() - 1].to_owned();
-    let quotes_num = data.matches('"').count();
-    let aposes_num = data.matches('\'').count();
-    let target = if quotes_num <= aposes_num { '"' } else { '\'' };
-    if target == '"' && actual_string.starts_with('\'') {
-        data = data.replace("\\'", "'").replace('"', "\\\"");
-    }
-    if target == '\'' && actual_string.starts_with('"') {
-        data = data.replace("\\\"", "\"").replace('\'', "\\'");
-    }
-    format!("{target}{data}{target}")
-}
-
-fn regular_rstring_to_str(actual_string: &str) -> String {
-    regular_string_to_str(&actual_string[1..])
 }
