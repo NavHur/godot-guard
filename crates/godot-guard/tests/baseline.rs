@@ -7,7 +7,8 @@ use godot_guard::baseline::{self, Data};
 use godot_guard::catalogue::Rule;
 use godot_guard::check::BaselineMode;
 use godot_guard::config::Config;
-use godot_guard::rules::{self, Surfaces};
+use godot_guard::resource_map::ResourceMap;
+use godot_guard::rules;
 use godot_guard::scripts::Scripts;
 
 const CONFIG: &str = "limits:\n  cognitive: 2\n  cyclomatic: 16\nrules:\n  nested-ternary: off\n";
@@ -147,6 +148,21 @@ fn unparsable_file_keeps_its_function_entries() {
 }
 
 #[test]
+fn unparsable_file_keeps_its_interface_entry() {
+    let signals: String = (0..9).map(|i| format!("signal s{i}\n")).collect();
+    let repo = Repo::new(&[("a.gd", signals.as_str())], Some(CONFIG));
+    let config = repo.config();
+    update(&config, BaselineMode::Create);
+    assert_eq!(recorded(&config, "interface-cap"), entries(&[("a.gd", 9)]));
+    repo.write("a.gd", &format!("{signals}func f(:\n"));
+    let (_, output) = check(&config, None);
+    assert!(output.contains("(parse-error)"), "{output}");
+    assert!(!output.contains("(interface-cap)"), "{output}");
+    update(&config, BaselineMode::Tighten);
+    assert_eq!(recorded(&config, "interface-cap"), entries(&[("a.gd", 9)]));
+}
+
+#[test]
 fn long_comment_count_is_baselined_per_file() {
     let comment = "# one\n# two\n# three\n";
     let source = format!("extends Node\nvar a := 1\n{comment}var b := 1\n{comment}var c := 1\n");
@@ -217,8 +233,8 @@ fn repeated_names_are_numbered() {
         None,
     );
     let (config, scripts) = (repo.config(), Scripts::new());
-    let mut surfaces = Surfaces::new(&scripts, &repo.root, None);
-    let results = rules::analyze(&config, &["a.gd".to_owned()], &mut surfaces, &scripts).unwrap();
+    let mut resources = ResourceMap::new(&scripts, &repo.root, None);
+    let results = rules::analyze(&config, &["a.gd".to_owned()], &mut resources, &scripts).unwrap();
     let keys: Vec<&str> = results[0]
         .items
         .iter()

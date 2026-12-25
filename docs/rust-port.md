@@ -41,7 +41,7 @@ total, and don't claim the shards' time as godot-guard's.
 | `gdscript` | `gdtoolkit/parser` (gdscript.lark, comments.lark, the indenter) | Same tree as `tools/oracle/dump_tree.py`, node for node, spans included; rejects the same files at the same line |
 | `gdformat` | `gdtoolkit/formatter` | Byte-identical output; same `--check` verdict and exit status |
 | `gdlint` | `gdtoolkit/linter`, `.gdlintrc` | Same problems, same order, same text, same exit status |
-| `gdrules` | godot-guard's `complexity.py`, `patterns.py`, and the part of `interface.py` they use | Same scores and pattern hits as 0.4.0 |
+| `gdrules` | godot-guard's `complexity.py`, `patterns.py`, and what `interface.py` counts | Same scores and pattern hits as 0.4.0 |
 | `pycompat` | The Python both tools rely on: built-ins (`repr`, text-mode `open`), `str` methods, `os.path.join` and `strerror`, gdtoolkit's `find_gd_files_from_paths`, PyYAML's `yaml.Loader` | What that Python does |
 | `godot-guard` | `src/godot_guard/*` | Same stdout, exit status, JSON output, baseline file, and Godot invocations |
 
@@ -109,10 +109,15 @@ Allowed deviations:
   scans nothing there and passes. A boundary's `paths` drop a leading `./`, as
   `paths` does, and may not be absolute or hold `..`. `analyzer-config` reports a
   `directory_rules` entry only where it overlaps `paths`.
-- `interface-cap` and `long-comment` do not read strings and comments as code.
-  `interface-cap` also finds a Resource parent named by a path or after an
-  annotation, and counts a signal or setup method after an annotation. 0.4.0
-  and pedro-best-practices do neither.
+- `long-comment` does not read strings as comments. 0.4.0 and
+  pedro-best-practices do.
+- `interface-cap` counts declarations on the parse tree, where 0.4.0 and
+  pedro-best-practices match lines of text. It counts one that spans lines or
+  shares one, reads no string or comment as code, and has no result for a script
+  that does not parse. It also finds a Resource parent named by a path, or after
+  an annotation or a `;`.
+- `interface-cap` and `private-export` do not count `@export_tool_button`
+  variables, and `interface-cap` does not count `@export_storage` ones.
 
 Config files (`.gdlintrc`, `gdformatrc`) are read by one PyYAML 1.1 port in
 `pycompat::yaml`, which refuses merge keys (`<<`) and the tags PyYAML's
@@ -180,6 +185,9 @@ run inside it), to the tag's GitHub release.
   from (`Sources`: the working tree, or the index's snapshot) and builds a
   snapshot's Resource map, where 0.4.0 tells the two apart with
   `sources is config` and builds the map in `gate.py`'s `resource_map`.
+  Allowed deviation: `resource_map.rs` holds the Resource map, where 0.4.0
+  spreads it over `interface.py` and `rules.py`, and `gdrules`'s `inputs.rs`
+  counts a script's Inputs.
   Allowed deviation: a `Problem` carries no level. `check` gives each ordinary problem
   its rule's level as it reports them and drops rules set to off, where
   0.4.0 sets a level on each problem as it is made and filters off rules in

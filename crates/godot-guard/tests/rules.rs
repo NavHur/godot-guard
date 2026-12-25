@@ -1,5 +1,6 @@
 //! Port of tests/test_rules.py's analysis tests: the Resource map, boundaries, and parse errors.
-//! Its comment and interface tests are in tests/comments.rs and tests/interface.rs.
+//! Its comment tests are in tests/comments.rs, and its interface tests in tests/resource_map.rs and
+//! gdrules' tests/inputs.rs.
 
 mod common;
 
@@ -8,8 +9,8 @@ use std::os::unix::fs::symlink;
 use common::Repo;
 use godot_guard::catalogue::Rule;
 use godot_guard::config::Config;
-use godot_guard::interface::Surface;
-use godot_guard::rules::{self, FileResult, Surfaces};
+use godot_guard::resource_map::ResourceMap;
+use godot_guard::rules::{self, FileResult};
 use godot_guard::scripts::Scripts;
 
 const WIDE_NODE: &str = include_str!("fixtures/wide_node.gd");
@@ -18,15 +19,20 @@ const RESOURCE_CHILD: &str = include_str!("fixtures/resource_child.gd");
 const RESOURCE_GRANDCHILD: &str = include_str!("fixtures/resource_grandchild.gd");
 const BOUNDARY: &str = include_str!("fixtures/boundary.gd");
 
-fn analyze(config: &Config, path: &str, surfaces: &mut Surfaces, scripts: &Scripts) -> FileResult {
-    let mut results = rules::analyze(config, &[path.to_owned()], surfaces, scripts).unwrap();
+fn analyze(
+    config: &Config,
+    path: &str,
+    resources: &mut ResourceMap,
+    scripts: &Scripts,
+) -> FileResult {
+    let mut results = rules::analyze(config, &[path.to_owned()], resources, scripts).unwrap();
     results.remove(0)
 }
 
 fn analyze_alone(repo: &Repo, config_path: &str) -> FileResult {
     let (config, scripts) = (repo.config(), Scripts::new());
-    let mut surfaces = Surfaces::new(&scripts, &repo.root, None);
-    analyze(&config, config_path, &mut surfaces, &scripts)
+    let mut resources = ResourceMap::new(&scripts, &repo.root, None);
+    analyze(&config, config_path, &mut resources, &scripts)
 }
 
 fn boundary_lines(result: &FileResult) -> Vec<usize> {
@@ -50,17 +56,35 @@ fn resource_chain_through_two_class_names_is_excluded() {
         None,
     );
     let (config, scripts) = (repo.config(), Scripts::new());
-    let mut surfaces = Surfaces::new(&scripts, &repo.root, None);
-    let sword = analyze(&config, "data/sword.gd", &mut surfaces, &scripts);
-    let wide = analyze(&config, "ui/wide.gd", &mut surfaces, &scripts);
+    let mut resources = ResourceMap::new(&scripts, &repo.root, None);
+    let sword = analyze(&config, "data/sword.gd", &mut resources, &scripts);
+    let wide = analyze(&config, "ui/wide.gd", &mut resources, &scripts);
     assert!(!sword.items.iter().any(|i| i.rule == Rule::INTERFACE_CAP));
-    let caps: Vec<usize> = wide
+    assert_eq!(interface_caps(&wide), [11]);
+}
+
+fn interface_caps(result: &FileResult) -> Vec<usize> {
+    let caps = result
         .items
         .iter()
-        .filter(|i| i.rule == Rule::INTERFACE_CAP)
-        .map(|i| i.value)
+        .filter(|i| i.rule == Rule::INTERFACE_CAP);
+    caps.map(|i| i.value).collect()
+}
+
+#[test]
+fn formatting_a_script_does_not_change_its_inputs() {
+    let hints: Vec<String> = (0..5)
+        .map(|i| format!("\"a_long_enum_value_{i}\""))
         .collect();
-    assert_eq!(caps, [11]);
+    let source: String = (0..9)
+        .map(|i| format!("@export_enum({}) var v{i}: String\n", hints.join(", ")))
+        .collect();
+    let repo = Repo::new(&[("a.gd", source.as_str())], None);
+    assert_eq!(interface_caps(&analyze_alone(&repo, "a.gd")), [9]);
+    assert_eq!(repo.run(&["format"]).status, 0);
+    let formatted = std::fs::read_to_string(repo.path("a.gd")).unwrap();
+    assert!(formatted.contains("@export_enum(\n"), "{formatted}");
+    assert_eq!(interface_caps(&analyze_alone(&repo, "a.gd")), [9]);
 }
 
 #[test]
@@ -80,48 +104,44 @@ fn overlay_wins_by_path_and_class_and_dangling_links_are_skipped() {
     let listed = ["base.gd", "dangling.gd", "other.gd", "z_old.gd"]
         .map(String::from)
         .to_vec();
-    let mut surfaces = Surfaces::new(&scripts, &working.root, Some(listed));
-    assert!(extends_resource(&mut surfaces, "Base"));
-    surfaces.overlay(&scripts, &staged.root, vec!["base.gd".to_owned()]);
+    let mut resources = ResourceMap::new(&scripts, &working.root, Some(listed));
+    assert!(extends_resource(&mut resources, "Base"));
+    resources.overlay(&scripts, &staged.root, vec!["base.gd".to_owned()]);
     assert_extends_resource(
-        &mut surfaces,
+        &mut resources,
         &[
             ("Base", false, "the overlay wins by class_name"),
             ("res://base.gd", false, "the overlay wins by path"),
             (
                 "res://z_old.gd",
                 true,
-                "scripts the overlay leaves keep their surface",
+                "scripts the overlay leaves keep their parent",
             ),
         ],
     );
 
     // Only a vacant path accepts a new Resource parent.
     for path in ["dangling.gd", "other.gd"] {
-        surfaces.surface(Surface {
-            path: path.to_owned(),
-            extends: "Resource".to_owned(),
-            ..Surface::default()
-        });
+        resources.is_resource(path, "extends Resource\n");
     }
     assert_extends_resource(
-        &mut surfaces,
+        &mut resources,
         &[
             (
                 "res://dangling.gd",
                 true,
                 "a dangling link leaves its path vacant",
             ),
-            ("res://other.gd", false, "other.gd keeps its Node surface"),
+            ("res://other.gd", false, "other.gd keeps its Node parent"),
         ],
     );
 }
 
 /// For each `(parent, expected, why)`, whether a script extending `parent` is excluded as a Resource.
-fn assert_extends_resource(surfaces: &mut Surfaces, cases: &[(&str, bool, &str)]) {
+fn assert_extends_resource(resources: &mut ResourceMap, cases: &[(&str, bool, &str)]) {
     for &(parent, expected, why) in cases {
         assert_eq!(
-            extends_resource(surfaces, parent),
+            extends_resource(resources, parent),
             expected,
             "{parent}: {why}"
         );
@@ -133,20 +153,19 @@ fn overlay_installs_a_resource_by_class_and_path() {
     let working = Repo::new(&[("base.gd", "class_name Base\nextends Node\n")], None);
     let staged = Repo::new(&[("base.gd", "class_name Base\nextends Resource\n")], None);
     let scripts = Scripts::new();
-    let mut surfaces = Surfaces::new(&scripts, &working.root, None);
-    surfaces.overlay(&scripts, &staged.root, vec!["base.gd".to_owned()]);
-    assert!(extends_resource(&mut surfaces, "Base"));
-    assert!(extends_resource(&mut surfaces, "res://base.gd"));
+    let mut resources = ResourceMap::new(&scripts, &working.root, None);
+    resources.overlay(&scripts, &staged.root, vec!["base.gd".to_owned()]);
+    assert!(extends_resource(&mut resources, "Base"));
+    assert!(extends_resource(&mut resources, "res://base.gd"));
 }
 
 /// Whether a new script extending `parent` is excluded as a Resource.
-fn extends_resource(surfaces: &mut Surfaces, parent: &str) -> bool {
-    let probe = Surface {
-        path: format!("probe extending {parent}.gd"),
-        extends: parent.to_owned(),
-        ..Surface::default()
+fn extends_resource(resources: &mut ResourceMap, parent: &str) -> bool {
+    let written = match parent.contains("://") {
+        true => format!("extends \"{parent}\"\n"),
+        false => format!("extends {parent}\n"),
     };
-    surfaces.surface(probe).is_none()
+    resources.is_resource(&format!("probe extending {parent}.gd"), &written)
 }
 
 #[test]
@@ -166,11 +185,11 @@ fn forbidden_patterns_in_matching_paths() {
         Some(config_text),
     );
     let (config, scripts) = (repo.config(), Scripts::new());
-    let mut surfaces = Surfaces::new(&scripts, &repo.root, None);
+    let mut resources = ResourceMap::new(&scripts, &repo.root, None);
     let sim = analyze(
         &config,
         "scripts/simulation/sim.gd",
-        &mut surfaces,
+        &mut resources,
         &scripts,
     );
     assert_eq!(boundary_lines(&sim), [4, 5]);
@@ -184,7 +203,7 @@ fn forbidden_patterns_in_matching_paths() {
             .message
             .contains("simulation code must not reference presentation")
     );
-    let other = analyze(&config, "scripts/ui/view.gd", &mut surfaces, &scripts);
+    let other = analyze(&config, "scripts/ui/view.gd", &mut resources, &scripts);
     assert!(boundary_lines(&other).is_empty());
 }
 
@@ -261,6 +280,7 @@ fn unparsable_file_is_one_error() {
             .collect::<Vec<_>>(),
         ["parse-error"]
     );
+    assert!(interface_caps(&result).is_empty());
 }
 
 #[test]
@@ -271,8 +291,8 @@ fn a_boundary_path_is_normalized_as_the_other_paths_are() {
         );
         let repo = Repo::new(&[("scripts/a.gd", BOUNDARY)], Some(&config_text));
         let (config, scripts) = (repo.config(), Scripts::new());
-        let mut surfaces = Surfaces::new(&scripts, &repo.root, None);
-        let result = analyze(&config, "scripts/a.gd", &mut surfaces, &scripts);
+        let mut resources = ResourceMap::new(&scripts, &repo.root, None);
+        let result = analyze(&config, "scripts/a.gd", &mut resources, &scripts);
         assert!(!boundary_lines(&result).is_empty(), "{path}");
     }
 }

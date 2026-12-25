@@ -93,7 +93,7 @@ const FIXED: [Facts; 8] = [
         "interface-cap",
         Some(Limit::Inputs),
         Key::File,
-        Source::Text,
+        Source::Tree,
     ),
     reported("nested-ternary", Some(Level::Warn)),
     reported("analyzer-config", Some(Level::Error)),

@@ -5,5 +5,4 @@
 
 pub mod complexity;
 pub mod inputs;
-pub mod interface;
 pub mod patterns;

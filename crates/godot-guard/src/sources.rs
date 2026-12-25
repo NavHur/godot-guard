@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use crate::config::{BASELINE_NAME, Config};
 use crate::error::{Failure, Result};
-use crate::rules::Surfaces;
+use crate::resource_map::ResourceMap;
 use crate::scripts::Scripts;
 use crate::selection::is_script;
 use crate::tools::{Scratch, git};
@@ -57,7 +57,7 @@ impl<'a> Sources<'a> {
 
     /// For a snapshot: the index's other scripts as in the working tree, overlaid with the scripts the
     /// snapshot exported. None for the working tree, whose map `check` reads from the root.
-    pub fn resource_map(&self, scripts: &Scripts) -> Result<Option<Surfaces>> {
+    pub fn resource_map(&self, scripts: &Scripts) -> Result<Option<ResourceMap>> {
         let Kind::Snapshot {
             project,
             config,
@@ -67,9 +67,10 @@ impl<'a> Sources<'a> {
         else {
             return Ok(None);
         };
-        let mut surfaces = Surfaces::new(scripts, &project.root, Some(indexed(project, chosen)?));
-        surfaces.overlay(scripts, &config.root, chosen.clone());
-        Ok(Some(surfaces))
+        let mut resources =
+            ResourceMap::new(scripts, &project.root, Some(indexed(project, chosen)?));
+        resources.overlay(scripts, &config.root, chosen.clone());
+        Ok(Some(resources))
     }
 }
 

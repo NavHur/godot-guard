@@ -253,7 +253,7 @@ fn run_command(args: &Namespace) -> Result<i32> {
             let config = load()?;
             let scope = scope(&config, Selection::Files(&args.positionals))?;
             let request = Request {
-                surfaces: None,
+                resources: None,
                 as_json: args.flag("json"),
             };
             check::check(&config, &scope, request, &scripts)?
