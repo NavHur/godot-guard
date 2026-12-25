@@ -100,6 +100,14 @@ fn an_annotation_that_sets_no_value_is_not_a_private_export() {
 }
 
 #[test]
+fn an_exported_static_variable_with_an_underscore_is_a_private_export() {
+    let source = "@export static var _count := 0\nstatic var _cache\n";
+    let tree = gdscript::parse(source).expect("parse");
+    let flagged: Vec<usize> = private_exports(&tree).iter().map(|(at, _)| *at).collect();
+    assert_eq!(flagged, [1]);
+}
+
+#[test]
 fn an_export_waits_only_while_annotations_continue() {
     let source = "@export\nsignal gone\nvar first\n@export var second\n# @export\nvar third\n";
     assert_eq!(exports(source), ["second"]);

@@ -118,6 +118,8 @@ Allowed deviations:
   an annotation or a `;`.
 - `interface-cap` and `private-export` do not count `@export_tool_button`
   variables, and `interface-cap` does not count `@export_storage` ones.
+- `private-export` flags an exported static variable whose name starts with
+  `_`. 0.4.0 does not look at static variables.
 
 Config files (`.gdlintrc`, `gdformatrc`) are read by one PyYAML 1.1 port in
 `pycompat::yaml`, which refuses merge keys (`<<`) and the tags PyYAML's
