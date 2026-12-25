@@ -4,6 +4,7 @@ mod common;
 
 use std::fs;
 use std::os::unix::fs::symlink;
+use std::process::Command;
 
 use common::Repo;
 use common::shim::CLEAN;
@@ -181,6 +182,39 @@ fn a_configured_path_that_can_select_no_script_is_an_error() {
             .to_string();
         assert!(error.contains(path) && error.contains(reason), "{error}");
     }
+}
+
+#[test]
+fn a_configured_fifo_is_an_error() {
+    let repo = Repo::new(&[], Some("paths: [pipe]\n"));
+    let made = Command::new("mkfifo").arg(repo.path("pipe")).status();
+    assert!(made.unwrap().success());
+    let error = resolve(&repo.config(), Selection::Files(&[]))
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("'pipe' is not a .gd script"), "{error}");
+}
+
+#[test]
+fn a_configured_directory_whose_exclude_covers_every_script_is_an_error() {
+    for (path, exclude) in [("scripts", "scripts/*.gd"), (".", "**")] {
+        let config = format!("paths: ['{path}']\nexclude: ['{exclude}']\n");
+        let repo = Repo::new(&[("scripts/sub/a.gd", CLEAN)], Some(&config));
+        let error = resolve(&repo.config(), Selection::Files(&[]))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(path) && error.contains(EXCLUDED), "{error}");
+    }
+}
+
+/// Excluding every current script is fine while a script added later would be scanned.
+#[test]
+fn a_configured_directory_that_can_still_select_a_script_is_valid() {
+    let config = "paths: [scripts]\nexclude: ['scripts/gen/*', '*_test.gd']\n";
+    let files = [("scripts/gen/a.gd", CLEAN), ("scripts/b_test.gd", CLEAN)];
+    let repo = Repo::new(&files, Some(config));
+    let scope = resolve(&repo.config(), Selection::Files(&[])).unwrap();
+    assert_eq!(scope.scripts, Vec::<String>::new());
 }
 
 #[test]

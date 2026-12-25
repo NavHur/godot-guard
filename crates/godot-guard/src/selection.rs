@@ -14,6 +14,10 @@ use pycompat::builtins;
 
 const SYMLINK_MODE: &str = "120000";
 
+/// A name no exclude pattern would spell out, standing for any script later added to a directory.
+/// ceiling: a negated class like `[!_]*.gd` matches it too; compare patterns if a config needs one.
+const ANY_SCRIPT: &str = "\u{1}any script\u{1}.gd";
+
 /// Which scripts a command asks for.
 #[derive(Clone, Copy)]
 pub enum Selection<'a> {
@@ -108,10 +112,25 @@ fn unselectable(config: &Config, path: &str) -> Option<String> {
         Ok(meta) => meta,
         Err(error) => return is_missing(&error).then(|| missing_problem(path)),
     };
-    if meta.is_file() && !path.ends_with(".gd") {
+    if !meta.is_dir() && !(meta.is_file() && path.ends_with(".gd")) {
         return Some("is not a .gd script".to_owned());
     }
-    skip_reason(config, path, meta.is_dir()).map(|reason| format!("selects nothing: {reason}"))
+    skip_reason(config, path, meta.is_dir())
+        .or_else(|| {
+            meta.is_dir()
+                .then(|| any_script_skip_reason(config, path))?
+        })
+        .map(|reason| format!("selects nothing: {reason}"))
+}
+
+/// Why no script added to `directory` would be scanned.
+fn any_script_skip_reason(config: &Config, directory: &str) -> Option<&'static str> {
+    let script = if directory == "." {
+        ANY_SCRIPT.to_owned()
+    } else {
+        format!("{directory}/{ANY_SCRIPT}")
+    };
+    skip_reason(config, &script, false)
 }
 
 fn missing_problem(path: &str) -> String {
