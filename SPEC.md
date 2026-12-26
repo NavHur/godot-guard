@@ -277,9 +277,9 @@ Run from anywhere inside the repo; the root is the nearest directory holding
     level in Godot is below error, and for a directory rule that ignores the
     warnings of a listed script.
 - `godot-guard init`: scaffold a repo: `.godot-guard.yml` (defaults with the
-  detected test script if `tests/run_tests.gd` exists), the two hooks, the
-  CI workflow, and a `tools/requirements-lint.txt` line. Never overwrite an
-  existing file; print what it skipped.
+  detected test script if `tests/run_tests.gd` exists) in the project, and the
+  two hooks and the CI workflow at the git root. Never
+  overwrite an existing file; print what it skipped.
 - `godot-guard complexity --json FILE...`: the complexity scores pedro-best-practices
   reads, byte for byte what its `complexity_gdscript.py` prints except for the
   names (godot-guard's, as in [RULES.md](RULES.md)). Ignores the config,
