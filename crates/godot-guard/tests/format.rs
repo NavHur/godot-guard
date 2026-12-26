@@ -78,3 +78,12 @@ fn format_requotes_a_unique_node_path() {
     assert_eq!(ran.status, 0, "{}", ran.stderr);
     assert_eq!(script(&repo), "var a = %\"q\"\nvar b = $%\"q\"\n");
 }
+
+#[test]
+fn format_reads_is_not_only_as_whole_words() {
+    let source = "func f(x):\n\treturn x is notes or x is not_a.b or x is not Node\n";
+    let repo = repo(None);
+    repo.write("a.gd", source);
+    assert_eq!(repo.run(&["format"]).status, 0);
+    assert_eq!(script(&repo), source);
+}

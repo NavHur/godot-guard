@@ -97,6 +97,8 @@ Allowed deviations:
 - gdformat changes a string's quotes without changing its value. gdtoolkit
   writes `'\"\''` as `"\\"'"`, which does not parse, and drops backslashes from
   raw strings. A `'''` string that holds a newline keeps its quotes.
+- The parser reads `x is notes` as a test for the type `notes`. gdtoolkit reads
+  `x is not es`, and gdformat writes that.
 - An enum value too long for its line folds. gdtoolkit crashes on it.
 - The comment safety check needs a separate match in the output for each
   comment, standalone `gdformat` with `safety_checks: true` included.
