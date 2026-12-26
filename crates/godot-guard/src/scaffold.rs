@@ -4,7 +4,10 @@
 //! `godot-guard.yml`, which lists the keys added since 0.4.0, and `quality.yml`, which installs the release
 //! binary where the Python package's installs the package with pip.
 
+use std::env;
+use std::ffi::{OsStr, OsString};
 use std::fs;
+use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -14,6 +17,7 @@ use regex::Regex;
 
 use crate::config::CONFIG_NAME;
 use crate::error::{Failure, Result};
+use crate::tools::{self, Discovery};
 
 pub const TEMPLATES: [(&str, &str); 4] = [
     (
@@ -79,22 +83,33 @@ struct Planned {
 
 /// The top of the git working tree that holds the project; None outside a repository.
 fn git_top(root: &Path) -> Result<Option<PathBuf>> {
-    let shown = git(root, &["rev-parse", "--show-toplevel"])?;
-    shown
-        .map(|top| fs::canonicalize(&top).map_err(|e| Failure::crash(top, e)))
+    // With no `.git` at or above the root and no GIT_DIR there is no repository to ask about. With
+    // either, a git that fails is an error, not an absent repository.
+    let repository = env::var_os("GIT_DIR").is_some()
+        || root
+            .ancestors()
+            .any(|above| above.join(".git").symlink_metadata().is_ok());
+    repository
+        .then(|| tools::rev_parse(root, "--show-toplevel", Discovery::Inherited))
         .transpose()
 }
 
-/// git's stdout without its last newline; None when git fails.
-fn git(root: &Path, args: &[&str]) -> Result<Option<String>> {
+/// git's stdout without its last newline; None when it exits with the `absent` status.
+fn git(root: &Path, args: &[&str], absent: Option<i32>) -> Result<Option<OsString>> {
     let output = Command::new("git")
         .args(args)
         .current_dir(root)
         .output()
         .map_err(|e| Failure::crash("git", e))?;
-    let text = String::from_utf8_lossy(&output.stdout);
-    let text = text.strip_suffix('\n').unwrap_or(&text).to_owned();
-    Ok(output.status.success().then_some(text))
+    if output.status.success() {
+        let mut text = output.stdout;
+        text.pop_if(|last| *last == b'\n');
+        return Ok(Some(OsString::from_vec(text)));
+    }
+    if absent.is_some() && output.status.code() == absent {
+        return Ok(None);
+    }
+    Err(tools::git_failed(args, &output.stderr))
 }
 
 /// `text` in single quotes, for a shell script.
@@ -110,7 +125,8 @@ fn hook(name: &str, project: &str) -> String {
     }
     text.replacen(
         "set -eu\n",
-        &format!("set -eu\ncd {}\n", shell_quoted(project)),
+        // `./` keeps cd from reading a leading dash as an option or searching CDPATH.
+        &format!("set -eu\ncd {}\n", shell_quoted(&format!("./{project}"))),
         1,
     )
 }
@@ -128,12 +144,31 @@ fn workflow(root: &Path, project: &str) -> Result<String> {
         return Ok(text);
     }
     let gate = "        run: godot-guard gate\n";
-    let directory = serde_json::to_string(project).expect("a string is JSON");
+    // Actions would evaluate `${{` in the name; this expression yields it as text.
+    let literal = project.replace("${{", "${{ '${{' }}");
+    let directory = serde_json::to_string(&literal).expect("a string is JSON");
     Ok(text.replacen(
         gate,
         &format!("        working-directory: {directory}\n{gate}"),
         1,
     ))
+}
+
+/// The project's path below the top of its repository, as the hooks and the workflow spell it.
+fn project_below<'a>(root: &'a Path, top: &Path) -> Result<&'a str> {
+    let below = root.strip_prefix(top).map_err(|_| {
+        Failure::Crash(format!(
+            "{} is not inside git's working tree {}",
+            root.display(),
+            top.display()
+        ))
+    })?;
+    below.to_str().ok_or_else(|| {
+        Failure::Crash(format!(
+            "{}: the path below the git root is not UTF-8",
+            root.display()
+        ))
+    })
 }
 
 fn planned(root: &Path, top: &Path) -> Result<Vec<Planned>> {
@@ -142,10 +177,7 @@ fn planned(root: &Path, top: &Path) -> Result<Vec<Planned>> {
     } else {
         "[]"
     };
-    let project = root
-        .strip_prefix(top)
-        .expect("a project inside its repository")
-        .to_string_lossy();
+    let project = project_below(root, top)?;
     let at_top = |relative, text| Planned {
         base: top.to_owned(),
         relative,
@@ -157,9 +189,9 @@ fn planned(root: &Path, top: &Path) -> Result<Vec<Planned>> {
             relative: CONFIG_NAME,
             text: template("godot-guard.yml", &[("tests", tests)]),
         },
-        at_top(".githooks/pre-commit", hook("pre-commit", &project)),
-        at_top(".githooks/pre-push", hook("pre-push", &project)),
-        at_top(".github/workflows/quality.yml", workflow(root, &project)?),
+        at_top(".githooks/pre-commit", hook("pre-commit", project)),
+        at_top(".githooks/pre-push", hook("pre-push", project)),
+        at_top(".github/workflows/quality.yml", workflow(root, project)?),
     ])
 }
 
@@ -185,33 +217,56 @@ fn write_new(root: &Path, file: &Planned) -> Result<()> {
     Ok(())
 }
 
+/// The directory git is set to take hooks from, with `~` expanded; None when unset.
+fn hooks_path(root: &Path) -> Result<Option<OsString>> {
+    git(
+        root,
+        &["config", "--type=path", "--get", "core.hooksPath"],
+        Some(1),
+    )
+}
+
+/// Whether `configured`, which git reads from `top`, is the directory `init` writes the hooks to.
+fn is_our_hooks(top: &Path, configured: &OsStr) -> bool {
+    // A path that does not resolve is not the directory just written.
+    fs::canonicalize(top.join(configured))
+        .is_ok_and(|found| fs::canonicalize(top.join(HOOKS)).is_ok_and(|ours| found == ours))
+}
+
 /// Point git at the hooks, unless the clone already uses another directory for its own.
-fn enable_hooks(root: &Path) -> Result<()> {
-    match git(root, &["config", "core.hooksPath"])? {
-        Some(current) if current != HOOKS => {
-            println!(
-                "kept git config core.hooksPath {current}: call {HOOKS}/pre-commit and {HOOKS}/pre-push from its hooks"
-            );
-        }
-        _ => {
-            git(root, &["config", "core.hooksPath", HOOKS])?
-                .ok_or_else(|| Failure::crash("git", "could not set core.hooksPath"))?;
-            println!("ran git config core.hooksPath {HOOKS}");
-        }
+fn enable_hooks(root: &Path, top: &Path, configured: Option<OsString>) -> Result<()> {
+    let Some(current) = configured else {
+        git(root, &["config", "core.hooksPath", HOOKS], None)?;
+        println!("ran git config core.hooksPath {HOOKS}");
+        return Ok(());
+    };
+    let shown = current.to_string_lossy();
+    if is_our_hooks(top, &current) {
+        println!("git config core.hooksPath {shown} already runs the hooks");
+    } else {
+        println!(
+            "kept git config core.hooksPath {shown}: call {HOOKS}/pre-commit and {HOOKS}/pre-push from its hooks"
+        );
     }
     Ok(())
 }
 
 pub fn init(root: &Path) -> Result<i32> {
-    let top = git_top(root)?;
     let real_root = fs::canonicalize(root).map_err(|e| Failure::crash(root.display(), e))?;
+    let top = git_top(&real_root)?;
+    // Read before writing, so a config git cannot read leaves no files behind.
+    let configured = match &top {
+        Some(_) => hooks_path(&real_root)?,
+        None => None,
+    };
     for file in planned(&real_root, top.as_deref().unwrap_or(&real_root))? {
         write_new(&real_root, &file)?;
     }
-    if top.is_some() {
-        enable_hooks(root)?;
-    } else {
-        println!("not a git repository: run `git config core.hooksPath {HOOKS}` once it is");
+    match top {
+        Some(top) => enable_hooks(&real_root, &top, configured)?,
+        None => {
+            println!("not a git repository: run `git config core.hooksPath {HOOKS}` once it is")
+        }
     }
     Ok(0)
 }

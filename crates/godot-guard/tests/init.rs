@@ -4,7 +4,7 @@ mod common;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use common::{Repo, Run};
@@ -23,15 +23,35 @@ fn init_repo() -> Repo {
         "project.godot",
         "config/features=PackedStringArray(\"4.7\", \"GL Compatibility\")\n",
     );
-    assert!(
-        Command::new("git")
-            .args(["init", "-q"])
-            .current_dir(&repo.root)
-            .status()
-            .unwrap()
-            .success()
-    );
+    git(&repo.root, &["init", "-q"]);
     repo
+}
+
+/// `program` in `directory`, seeing no git config or repository but the fixture's own.
+fn isolated(program: &str, directory: &Path) -> Command {
+    let mut command = Command::new(program);
+    command
+        .current_dir(directory)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("LC_ALL", "C")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE");
+    command
+}
+
+/// `godot-guard init` in `directory`, with `env` on top of the isolation.
+fn init(directory: &Path, env: &[(&str, &str)]) -> Run {
+    let output = isolated(env!("CARGO_BIN_EXE_godot-guard"), directory)
+        .arg("init")
+        .envs(env.iter().copied())
+        .output()
+        .unwrap();
+    Run {
+        status: output.status.code().expect("an exit status"),
+        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+    }
 }
 
 fn read(root: &Path, name: &str) -> String {
@@ -41,7 +61,7 @@ fn read(root: &Path, name: &str) -> String {
 /// `init_repo` after a successful `init`, and that run.
 fn initialized() -> (Repo, Run) {
     let repo = init_repo();
-    let run = repo.run(&["init"]);
+    let run = init(&repo.root, &[]);
     assert_eq!(run.status, 0, "{run:?}");
     (repo, run)
 }
@@ -86,12 +106,7 @@ fn init_keeps_an_existing_requirements_file() {
 #[test]
 fn init_points_git_at_the_hooks() {
     let (repo, run) = initialized();
-    let hooks = Command::new("git")
-        .args(["config", "core.hooksPath"])
-        .current_dir(&repo.root)
-        .output()
-        .unwrap();
-    assert_eq!(String::from_utf8_lossy(&hooks.stdout).trim(), ".githooks");
+    assert_eq!(git(&repo.root, &["config", "core.hooksPath"]), ".githooks");
     assert!(
         run.stdout
             .contains("ran git config core.hooksPath .githooks"),
@@ -102,7 +117,7 @@ fn init_points_git_at_the_hooks() {
 #[test]
 fn init_again_skips_everything_it_wrote() {
     let (repo, _) = initialized();
-    let again = repo.run(&["init"]);
+    let again = init(&repo.root, &[]);
     assert_eq!(again.status, 0, "{again:?}");
     assert_eq!(again.stdout.matches("skipped").count(), 4, "{again:?}");
 }
@@ -153,7 +168,7 @@ fn ci_installs_the_release_binary_without_python() {
 #[test]
 fn scaffolded_workflow_pins_actions() {
     let repo = init_repo();
-    assert_eq!(repo.run(&["init"]).status, 0);
+    assert_eq!(init(&repo.root, &[]).status, 0);
     let workflow = read(&repo.root, ".github/workflows/quality.yml");
     let refs: Vec<_> = workflow
         .lines()
@@ -169,15 +184,8 @@ fn scaffolded_workflow_pins_actions() {
 #[test]
 fn init_without_a_requirements_file_writes_none() {
     let repo = Repo::new(&[], None);
-    assert!(
-        Command::new("git")
-            .args(["init", "-q"])
-            .current_dir(&repo.root)
-            .status()
-            .unwrap()
-            .success()
-    );
-    assert_eq!(repo.run(&["init"]).status, 0);
+    git(&repo.root, &["init", "-q"]);
+    assert_eq!(init(&repo.root, &[]).status, 0);
     assert!(!repo.root.join("tools").exists());
 }
 
@@ -188,16 +196,12 @@ fn another_minor_version_gets_a_patch_number() {
         "project.godot",
         "config/features=PackedStringArray(\"4.8\", \"Forward Plus\")\n",
     );
-    assert_eq!(repo.run(&["init"]).status, 0);
+    assert_eq!(init(&repo.root, &[]).status, 0);
     assert!(read(&repo.root, ".github/workflows/quality.yml").contains("version: 4.8.0\n"));
 }
 
 fn git(directory: &Path, args: &[&str]) -> String {
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(directory)
-        .output()
-        .unwrap();
+    let output = isolated("git", directory).args(args).output().unwrap();
     assert!(output.status.success(), "git {args:?}: {output:?}");
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
@@ -216,12 +220,8 @@ fn init_below_the_git_root_installs_hooks_and_ci_that_run() {
     repo.write(&format!("{project}/bad.gd"), "extends Node\nvar  x=1\n");
     let binary = env!("CARGO_BIN_EXE_godot-guard");
     let root = top.join(project);
-    let init = Command::new(binary)
-        .arg("init")
-        .current_dir(&root)
-        .output()
-        .unwrap();
-    assert!(init.status.success(), "{init:?}");
+    let run = init(&root, &[]);
+    assert_eq!(run.status, 0, "{run:?}");
     assert!(root.join(".godot-guard.yml").is_file());
     assert!(!root.join(".githooks").exists() && !root.join(".github").exists());
     assert!(
@@ -237,10 +237,9 @@ fn init_below_the_git_root_installs_hooks_and_ci_that_run() {
         tools.path().display(),
         std::env::var("PATH").unwrap()
     );
-    let commit = Command::new("git")
+    let commit = isolated("git", top)
         .args(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm"])
         .arg("x")
-        .current_dir(top)
         .env("PATH", path)
         .env("HOST_CHECK_ACTIVE", "1")
         .output()
@@ -256,7 +255,7 @@ fn init_below_the_git_root_installs_hooks_and_ci_that_run() {
 fn init_keeps_a_hooks_path_that_is_already_set() {
     let repo = init_repo();
     git(&repo.root, &["config", "core.hooksPath", ".husky/_"]);
-    let run = repo.run(&["init"]);
+    let run = init(&repo.root, &[]);
     assert_eq!(run.status, 0, "{run:?}");
     assert_eq!(git(&repo.root, &["config", "core.hooksPath"]), ".husky/_");
     assert!(
@@ -264,6 +263,134 @@ fn init_keeps_a_hooks_path_that_is_already_set() {
             .contains("kept git config core.hooksPath .husky/_: call .githooks/pre-commit"),
         "{run:?}"
     );
+}
+
+#[test]
+fn init_leaves_another_spelling_of_its_hooks_path_alone() {
+    let (repo, _) = initialized();
+    let absolute = repo.path(".githooks");
+    for spelling in ["./.githooks", ".githooks/", absolute.as_str()] {
+        git(&repo.root, &["config", "core.hooksPath", spelling]);
+        let run = init(&repo.root, &[]);
+        assert_eq!(run.status, 0, "{run:?}");
+        assert_eq!(git(&repo.root, &["config", "core.hooksPath"]), spelling);
+        assert!(run.stdout.contains("already runs the hooks"), "{run:?}");
+        assert!(!run.stdout.contains("call .githooks"), "{run:?}");
+    }
+}
+
+/// A repository with a Godot project in the folder `name`.
+fn nested(name: impl AsRef<Path>) -> (Repo, PathBuf) {
+    let repo = Repo::new(&[], None);
+    git(&repo.root, &["init", "-q"]);
+    let root = repo.root.join(name);
+    fs::create_dir(&root).unwrap();
+    fs::rename(repo.root.join("project.godot"), root.join("project.godot")).unwrap();
+    (repo, root)
+}
+
+fn assert_nothing_written(repo: &Repo, root: &Path) {
+    for directory in [repo.root.as_path(), root] {
+        for name in [".godot-guard.yml", ".githooks", ".github"] {
+            assert!(!directory.join(name).exists(), "{name} in {directory:?}");
+        }
+    }
+}
+
+#[test]
+fn both_hooks_run_in_the_project_despite_a_leading_dash_or_cdpath() {
+    for name in ["-game", "game"] {
+        let (repo, root) = nested(name);
+        let run = init(&root, &[]);
+        assert_eq!(run.status, 0, "{run:?}");
+        let tools = tempfile::tempdir().unwrap();
+        let guard = tools.path().join("godot-guard");
+        fs::write(&guard, "#!/bin/sh\npwd -P > \"$LOG\"\n").unwrap();
+        fs::set_permissions(&guard, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::create_dir(tools.path().join(name)).unwrap();
+        for hook in [".githooks/pre-commit", ".githooks/pre-push"] {
+            let log = tools.path().join("pwd.log");
+            let path = format!(
+                "{}:{}",
+                tools.path().display(),
+                std::env::var("PATH").unwrap()
+            );
+            let status = isolated("sh", &repo.root)
+                .arg(hook)
+                .env("PATH", path)
+                .env("CDPATH", tools.path())
+                .env("LOG", &log)
+                .env("HOST_CHECK_ACTIVE", "1")
+                .status()
+                .unwrap();
+            assert!(status.success(), "{hook} in {name}: {status}");
+            assert_eq!(
+                fs::read_to_string(&log).unwrap().trim_end(),
+                root.to_str().unwrap(),
+                "{hook}"
+            );
+            fs::remove_file(log).unwrap();
+        }
+    }
+}
+
+#[test]
+fn an_expression_in_the_project_name_stays_literal_in_the_workflow() {
+    let (repo, root) = nested("game-${{ github.ref }}");
+    let run = init(&root, &[]);
+    assert_eq!(run.status, 0, "{run:?}");
+    let workflow = read(&repo.root, ".github/workflows/quality.yml");
+    let wanted =
+        "working-directory: \"game-${{ '${{' }} github.ref }}\"\n        run: godot-guard gate\n";
+    assert!(workflow.contains(wanted), "{workflow}");
+}
+
+#[test]
+fn init_reports_a_failed_git_discovery_before_writing() {
+    let (repo, root) = nested("game");
+    repo.write(".git/config", "[bad\n");
+    let run = init(&root, &[]);
+    assert_eq!(run.status, 1, "{run:?}");
+    assert!(run.stderr.contains("bad config"), "{run:?}");
+    assert_nothing_written(&repo, &root);
+}
+
+#[test]
+fn init_reports_why_git_could_not_set_the_hooks_path() {
+    let repo = init_repo();
+    repo.write(".git/config.lock", "");
+    let run = init(&repo.root, &[]);
+    assert_eq!(run.status, 1, "{run:?}");
+    assert!(run.stderr.contains("could not lock"), "{run:?}");
+}
+
+#[test]
+fn init_refuses_a_work_tree_that_does_not_hold_the_project() {
+    let (repo, root) = nested("game");
+    let other = Repo::new(&[], None);
+    git(&other.root, &["init", "-q"]);
+    let env = [
+        ("GIT_DIR", other.path(".git")),
+        ("GIT_WORK_TREE", other.path("")),
+    ];
+    let env: Vec<_> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let run = init(&root, &env);
+    assert_eq!(run.status, 1, "{run:?}");
+    assert!(run.stderr.contains("is not inside"), "{run:?}");
+    assert_nothing_written(&repo, &root);
+}
+
+// macOS refuses such a name in the file system itself.
+#[cfg(target_os = "linux")]
+#[test]
+fn init_refuses_a_project_path_that_is_not_utf8() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let (repo, root) = nested(std::ffi::OsStr::from_bytes(b"game\xff"));
+    let run = init(&root, &[]);
+    assert_eq!(run.status, 1, "{run:?}");
+    assert!(run.stderr.contains("not UTF-8"), "{run:?}");
+    assert_nothing_written(&repo, &root);
 }
 
 const HOST_CHECK: &str = r#"#!/bin/sh

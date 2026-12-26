@@ -463,13 +463,13 @@ fn hook_work_tree(root: &Path) -> Result<Option<PathBuf>> {
 
 /// Where git takes its directory from.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Discovery {
+pub(crate) enum Discovery {
     Inherited,
     FromRoot,
 }
 
 /// The path `git rev-parse FLAG` prints in `root`.
-fn rev_parse(root: &Path, flag: &str, discovery: Discovery) -> Result<PathBuf> {
+pub(crate) fn rev_parse(root: &Path, flag: &str, discovery: Discovery) -> Result<PathBuf> {
     let mut command = Command::new("git");
     command.args(["rev-parse", flag]).current_dir(root);
     if discovery == Discovery::FromRoot {
@@ -483,7 +483,7 @@ fn rev_parse(root: &Path, flag: &str, discovery: Discovery) -> Result<PathBuf> {
     fs::canonicalize(path).map_err(|e| Failure::crash("git", e))
 }
 
-fn git_failed(args: &[&str], stderr: &[u8]) -> Failure {
+pub(crate) fn git_failed(args: &[&str], stderr: &[u8]) -> Failure {
     Failure::Crash(format!(
         "git {} failed: {}",
         args.join(" "),
