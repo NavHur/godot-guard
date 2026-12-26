@@ -87,14 +87,17 @@ Allowed deviations:
   fail on these entries.
 - From 0.7.2, only Rust accepts `nested-ternary: error`. The default
   `warn` level and `off` remain equivalent to 0.4.0.
-- A stop (SIGINT or SIGTERM) sends SIGTERM to each child's session and
-  waits for each signalled process group to empty, up to a 2-second grace
-  period plus a margin of one second per nesting level left (5 seconds at the
-  top, one second less per level, a 2-second floor; `GODOT_GUARD_DEPTH` counts
-  the levels), then SIGKILLs the rest; 0.4.0 kills at once.
+- A stop (SIGINT, SIGTERM, or a SIGHUP that is not ignored) sends SIGTERM to
+  each child's session and waits for each signalled process group to empty, up
+  to a 2-second grace period plus a margin of one second per nesting level left
+  (5 seconds at the top, one second less per level, a 2-second floor;
+  `GODOT_GUARD_DEPTH` counts the levels), then SIGKILLs the rest; 0.4.0 kills
+  at once.
   A `test-commands` entry that runs `godot-guard run` then lets the nested
   guard kill its own Godot session instead of orphaning it. Meanwhile a run
   whose child ended, or that would start one, waits for the stop's exit.
+  `nohup` starts a program with SIGHUP ignored. In 0.4.0, a SIGHUP that is not
+  ignored ends godot-guard alone.
 - In a parallel phase the first `jobs` steps always run, even after an early
   failure, and a step that crashes stops the queue before its worker claims
   another. 0.4.0 can skip one of the former, or start another step after the
@@ -115,6 +118,8 @@ Allowed deviations:
   leaves the next bracket to end the lambda, which Godot cannot parse, and
   writes what follows a lambda into the comment that ends it. The safety check
   allows the added comma.
+- `check` reports an `Unexpected dedent` at the line that dedents. gdtoolkit's
+  error has no line, which 0.4.0 reads as line 1. The text is unchanged.
 - An enum value too long for its line folds. gdtoolkit crashes on it.
 - The comment safety check needs a separate match in the output for each
   comment, standalone `gdformat` with `safety_checks: true` included.

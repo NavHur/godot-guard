@@ -6,7 +6,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Instant;
 
-use signal_hook::consts::{SIGINT, SIGTERM};
+use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
 
 use crate::error::{Failure, Result};
@@ -287,14 +287,32 @@ impl Isolation {
     }
 }
 
-/// On SIGINT or SIGTERM, kill every Godot and step child `run_process` started, remove the temporary
-/// directories (user data, the staged snapshot, the analyzer), and exit with 128 plus the signal number,
-/// printing nothing more.
+/// Whether SIGHUP is ignored, as `nohup` starts a program that should outlive its terminal.
+fn hangup_ignored() -> Result<bool> {
+    // SAFETY: a zeroed sigaction is a valid one to write to, and a null new action only reads the current one.
+    let (queried, current) = unsafe {
+        let mut current: libc::sigaction = std::mem::zeroed();
+        let queried = libc::sigaction(SIGHUP, std::ptr::null(), &mut current);
+        (queried, current)
+    };
+    if queried != 0 {
+        let cause = std::io::Error::last_os_error();
+        return Err(Failure::crash("SIGHUP disposition", cause));
+    }
+    Ok(current.sa_sigaction == libc::SIG_IGN)
+}
+
+/// On SIGINT, SIGTERM or SIGHUP (unless it is ignored), kill every Godot and step child `run_process`
+/// started, remove the temporary directories (user data, the staged snapshot, the analyzer), and exit with
+/// 128 plus the signal number, printing nothing more.
 ///
 /// 0.4.0 does this during a gate's steps only; this covers every command, so `run` leaves no Godot behind.
 pub fn stop_on_signals() -> Result<()> {
-    let mut signals =
-        Signals::new([SIGINT, SIGTERM]).map_err(|e| Failure::crash("signal handlers", e))?;
+    let mut stops = vec![SIGINT, SIGTERM];
+    if !hangup_ignored()? {
+        stops.push(SIGHUP);
+    }
+    let mut signals = Signals::new(stops).map_err(|e| Failure::crash("signal handlers", e))?;
     thread::spawn(move || {
         if let Some(signum) = signals.forever().next() {
             tools::stop_children();

@@ -252,7 +252,8 @@ Run from anywhere inside the repo; the root is the nearest directory holding
     every platform; on macOS `HOME` names it too, because Godot's user
     directory there follows `HOME` (`CFFIXED_USER_HOME` and `XDG_DATA_HOME` do
     not move it). Serial runs keep the inherited environment.
-  - SIGINT and SIGTERM stop the gate: every child process session is sent
+  - SIGINT, SIGTERM, and a SIGHUP that is not ignored (`nohup` ignores it)
+    stop the gate: every child process session is sent
     SIGTERM first. The stop waits for each signalled process group to empty,
     up to a 2-second grace period plus a margin of one second per level of
     nesting left below it (5 seconds at the top, 4, 3, then a 2-second floor),

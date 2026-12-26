@@ -245,6 +245,8 @@ impl<'s> Indenter<'s> {
                 kind: ErrorKind::Dedent {
                     indent,
                     expected: self.top(),
+                    // The token starts at the end of the line above, and can span blank lines and comments.
+                    line: token.span.end_line.expect("the lexer positions a newline"),
                 },
             });
         }

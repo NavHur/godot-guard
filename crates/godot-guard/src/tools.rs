@@ -1,7 +1,7 @@
 //! Locate Godot, and run Godot with its diagnostics treated as failures.
 //!
 //! Every child `run_process` starts runs in its own session and is registered while it lives, so a stop
-//! (SIGINT or SIGTERM) signals each one's whole process group, SIGTERM first and SIGKILL after a grace
+//! (SIGINT, SIGTERM or SIGHUP) signals each one's whole process group, SIGTERM first and SIGKILL after a grace
 //! period, so the gate leaves no Godot or step running, nested godot-guard runs included.
 //! The temporary directories made through `Scratch` are registered too, and the stop removes them.
 

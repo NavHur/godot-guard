@@ -4,6 +4,7 @@ mod common;
 
 use std::ffi::OsString;
 use std::fs;
+use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Barrier, Mutex};
@@ -480,6 +481,65 @@ fn sigint_mid_serial_step_exits_130_and_kills_the_step() {
 #[test]
 fn sigterm_mid_serial_step_exits_143_and_kills_the_step() {
     stop_gate_mid_step(libc::SIGTERM, "1");
+}
+
+/// `godot-guard run` mid-`sleep`, started with `hangup` as its SIGHUP disposition; and Godot's pid.
+fn run_with_hangup(
+    shim: &Shim,
+    hangup: libc::sighandler_t,
+    seconds: u32,
+) -> (std::process::Child, i32) {
+    let pidfile = shim.repo.root.join("godot.pid");
+    shim.godot(
+        0,
+        &format!("echo $$ > \"{}\"; exec sleep {seconds}", pidfile.display()),
+    );
+    let mut command = Command::new(env!("CARGO_BIN_EXE_godot-guard"));
+    command
+        .args(["run", "--", "--headless"])
+        .current_dir(&shim.repo.root)
+        .env("GODOT", shim.repo.path(".bin/godot"))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    // SAFETY: signal is async-signal-safe, and the disposition set here outlives the exec.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::signal(libc::SIGHUP, hangup) == libc::SIG_ERR {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let run = command.spawn().unwrap();
+    let pid = wait_for_pid(&pidfile);
+    (run, pid)
+}
+
+/// Send `run` a SIGHUP.
+fn send_hangup(run: &std::process::Child) {
+    // SAFETY: a plain signal syscall on the process this test started.
+    let sent = unsafe { libc::kill(run.id() as i32, libc::SIGHUP) };
+    assert_eq!(sent, 0, "{}", std::io::Error::last_os_error());
+}
+
+#[test]
+fn a_hangup_stops_run_and_its_godot() {
+    let shim = Shim::new();
+    let (mut run, godot) = run_with_hangup(&shim, libc::SIG_DFL, 30);
+    send_hangup(&run);
+    let status = run.wait().unwrap();
+    assert_group_gone(godot);
+    assert_eq!(status.code(), Some(128 + libc::SIGHUP));
+}
+
+#[test]
+fn a_run_under_nohup_ignores_a_hangup() {
+    let shim = Shim::new();
+    let (mut run, godot) = run_with_hangup(&shim, libc::SIG_IGN, 2);
+    send_hangup(&run);
+    let status = run.wait().unwrap();
+    assert_group_gone(godot);
+    assert!(status.success(), "the hangup ended the run: {status}");
 }
 
 /// A staged full gate whose analyzer step is mid-`sleep 30`, with temporary files going to `temp`.
