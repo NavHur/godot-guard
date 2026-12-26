@@ -2,10 +2,8 @@
 
 use super::{format_concrete, format_standalone_expression};
 use crate::context::{Context, ExpressionContext};
-use crate::expression_utils::{
-    expression_contains_lambda, is_any_comma, is_trailing_comma, remove_outer_parentheses,
-};
-use crate::lambda_end::{push_after_lambda, unended_lambda};
+use crate::expression_utils::{is_any_comma, is_trailing_comma, remove_outer_parentheses};
+use crate::lambda_end::{lambda_at_end, push_after_lambda, unended_lambda};
 use crate::node::Ex;
 use crate::types::FormattedLines;
 
@@ -194,15 +192,15 @@ fn place_comments_above(
 ) {
     let follows_lambda = previous
         .last()
-        .is_some_and(|element| expression_contains_lambda(element));
+        .is_some_and(|element| lambda_at_end(&remove_outer_parentheses(element)).is_some());
     if !follows_lambda || !is_dict_element(entry) {
         return;
     }
     let entry_line = entry.line() as usize;
+    // The source may be indented with other characters than the output.
     let indent_of = |line: usize| {
-        context
-            .indent_match(context.gdscript_code_lines[line])
-            .len()
+        let code = context.gdscript_code_lines[line];
+        code.len() - code.trim_start().len()
     };
     let comments = comments_in_gap(entry_line, context);
     let Some(body_count) = comments

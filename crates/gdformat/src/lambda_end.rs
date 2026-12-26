@@ -26,7 +26,7 @@ pub(crate) const OPEN_ENDED: [&str; 11] = [
 const DROPS_PARENTHESES: [&str; 3] = ["expr", "c_dict_element", "eq_dict_element"];
 
 /// The lambda that ends `expression`, if there is one with no bracket after it.
-fn lambda_at_end<'a>(expression: &Ex<'a>) -> Option<Ex<'a>> {
+pub(crate) fn lambda_at_end<'a>(expression: &Ex<'a>) -> Option<Ex<'a>> {
     if expression.is("lambda") {
         return Some(expression.clone());
     }
