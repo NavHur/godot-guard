@@ -28,6 +28,8 @@ jobs:
   build:
     name: build ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
+    # Debian 11 keeps required glibc symbol versions at or below 2.31. An empty container is none.
+    container: ${{ matrix.container }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -35,8 +37,10 @@ jobs:
         include:
           - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
+            container: &linux_image rust:1-bullseye@sha256:4730e387a220a08a365c77da3096544dde214f9d796c16284d4be45438cad4a9
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
+            container: *linux_image
           - os: macos-latest
             target: aarch64-apple-darwin
     steps:
@@ -47,9 +51,22 @@ jobs:
       # rustup reads rust-toolchain.toml, so the runner builds with the pinned toolchain.
       - run: rustup show active-toolchain
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # Build scripts cached from another image may need a newer glibc than this one has.
+          key: ${{ matrix.container }}
       - run: cargo build --release --locked -p godot-guard --target ${{ matrix.target }}
       - name: Smoke test
         run: target/${{ matrix.target }}/release/godot-guard --version
+      - name: Check that the binary runs on glibc 2.31
+        id: check-glibc
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          BINARY: target/${{ matrix.target }}/release/godot-guard
+        run: |
+          needed=$(objdump --dynamic-syms "$BINARY" | grep --only-matching 'GLIBC_[0-9.]*' | sort --version-sort | tail -1)
+          echo "The newest symbol version is $needed."
+          printf '%s\n' "$needed" GLIBC_2.31 | sort --version-sort --check
       # The binary runs gdformat and gdlint in-process, so it ships alone.
       - name: Package
         run: tar --create --gzip --file "godot-guard-${{ matrix.target }}.tar.gz" --directory target/${{ matrix.target }}/release godot-guard

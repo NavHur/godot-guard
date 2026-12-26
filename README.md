@@ -37,8 +37,8 @@ curl --fail --location \
 ```
 
 On Linux use `godot-guard-x86_64-unknown-linux-gnu.tar.gz` (x86_64) or
-`godot-guard-aarch64-unknown-linux-gnu.tar.gz` (arm64). Elsewhere, build
-it: `cargo install --locked --git https://github.com/PedroNavHur/godot-guard --tag v0.8.0 godot-guard`.
+`godot-guard-aarch64-unknown-linux-gnu.tar.gz` (arm64); releases after v0.8.0 need glibc 2.31 or newer, v0.8.0 needs 2.39.
+Elsewhere, build it: `cargo install --locked --git https://github.com/PedroNavHur/godot-guard --tag v0.8.0 godot-guard`.
 Godot is found through `$GODOT`, `godot` or `godot4` on PATH, or
 `/Applications/Godot.app`.
 
