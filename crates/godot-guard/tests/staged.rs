@@ -4,7 +4,8 @@
 mod common;
 
 use std::fs;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::process::Command;
 
 use common::Run;
 use common::shim::{CLEAN, Shim, git};
@@ -311,4 +312,46 @@ fn baseline_only_commit_checks_forbidden_debt_in_the_index() {
     let run = shim.run(&["gate", "--fast", "--staged"]);
     assert_eq!(run.status, 0, "{run:?}");
     assert_eq!(run.stdout, "godot-guard gate: no GDScript files selected\n");
+}
+
+/// A commit of a badly formatted script from a linked worktree whose project is in `game/`, through a
+/// pre-commit hook that changes into it: whether git made the commit, and what it printed.
+fn commit_through_a_hook(config: &str) -> (bool, String) {
+    let repo = common::Repo::new(&[], None);
+    let main = repo.root.join("main");
+    let linked = repo.root.join("linked");
+    fs::create_dir(&main).unwrap();
+    git(&main, &["init", "-q"]);
+    let guard = env!("CARGO_BIN_EXE_godot-guard");
+    let hook = repo.write(
+        "main/.git/hooks/pre-commit",
+        &format!("#!/bin/sh\ncd game\nexec '{guard}' gate --fast --staged\n"),
+    );
+    fs::set_permissions(hook, fs::Permissions::from_mode(0o755)).unwrap();
+    let commit = ["commit", "-q", "--no-verify", "--allow-empty", "-m", "base"];
+    git(&main, &commit);
+    git(&main, &["worktree", "add", "-q", "../linked"]);
+    repo.write("linked/game/.godot-guard.yml", config);
+    repo.write("linked/game/scripts/bad.gd", "extends Node\nvar a=1\n");
+    git(&linked, &["add", "."]);
+    let output = Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@t.invalid"])
+        .args(["commit", "-m", "bad"])
+        .current_dir(&linked)
+        .output()
+        .unwrap();
+    let printed = String::from_utf8_lossy(&output.stderr).into_owned();
+    (output.status.success(), printed)
+}
+
+#[test]
+fn a_hook_in_a_linked_worktree_checks_a_project_below_the_top() {
+    for config in ["paths: [scripts]\n", "paths: [.]\n"] {
+        let (committed, printed) = commit_through_a_hook(config);
+        assert!(!committed, "{printed}");
+        assert!(
+            printed.contains("would reformat scripts/bad.gd"),
+            "{printed}"
+        );
+    }
 }

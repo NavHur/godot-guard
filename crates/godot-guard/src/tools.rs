@@ -8,6 +8,7 @@
 use std::collections::HashSet;
 use std::env;
 use std::ffi::OsString;
+use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
@@ -110,7 +111,7 @@ impl Drop for Scratch {
 pub fn remove_scratch() {
     for directory in scratch().iter() {
         // The stop exits next; a directory it cannot remove is left to the system's temp cleaning.
-        let _ = std::fs::remove_dir_all(directory);
+        let _ = fs::remove_dir_all(directory);
     }
 }
 
@@ -413,9 +414,51 @@ pub fn read_lines(reader: impl Read) -> Vec<String> {
     lines
 }
 
+/// The top of the working tree when git gave this process, a hook, only its `GIT_DIR`, as it does in a
+/// linked worktree: git would then take the current directory for the top. None leaves git to find it.
+fn hook_work_tree(root: &Path) -> Option<PathBuf> {
+    env::var_os("GIT_DIR")?;
+    if env::var_os("GIT_WORK_TREE").is_some() {
+        return None;
+    }
+    let ours = rev_parse(root, "--absolute-git-dir", Discovery::Inherited)?;
+    let found = rev_parse(root, "--absolute-git-dir", Discovery::FromRoot)?;
+    // A GIT_DIR other than the root's own names another repository, whose top cannot be found here.
+    if ours != found {
+        return None;
+    }
+    rev_parse(root, "--show-toplevel", Discovery::FromRoot)
+}
+
+/// Where git takes its directory from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Discovery {
+    Inherited,
+    FromRoot,
+}
+
+/// The path `git rev-parse FLAG` prints in `root`; None when it fails.
+fn rev_parse(root: &Path, flag: &str, discovery: Discovery) -> Option<PathBuf> {
+    let mut command = Command::new("git");
+    command.args(["rev-parse", flag]).current_dir(root);
+    if discovery == Discovery::FromRoot {
+        command.env_remove("GIT_DIR");
+    }
+    let output = command.output().ok()?;
+    let path = String::from_utf8(output.stdout).ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    fs::canonicalize(path.trim_end_matches('\n')).ok()
+}
+
 /// git's stdout; a failed git is a crash, as 0.4.0's `check=True` is.
 pub(crate) fn git(config: &Config, args: &[&str], stdin: Option<&str>) -> Result<String> {
-    let mut child = Command::new("git")
+    let mut command = Command::new("git");
+    if let Some(top) = hook_work_tree(&config.root) {
+        command.env("GIT_WORK_TREE", top);
+    }
+    let mut child = command
         .args(args)
         .current_dir(&config.root)
         .stdin(if stdin.is_some() {
