@@ -101,6 +101,9 @@ Allowed deviations:
   `x is not es`, and gdformat writes that.
 - A comment above a dictionary entry whose value folds stays above it, as in
   gdtoolkit 4.8.0. 4.5.0 moves it into the value or repeats it there.
+- Between a multi-line lambda and the dictionary entry below it, a comment
+  indented no deeper than that entry stays above the entry, and one indented
+  further stays in the lambda's body. gdtoolkit 4.8.0 puts both in the body.
 - A multi-line lambda in nested brackets ends with a comma, or with the closing
   parenthesis of an operator chain, on its last line. If its body ends in a
   `match`, either goes on its own line at the statement's indentation. gdtoolkit

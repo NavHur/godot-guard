@@ -244,13 +244,132 @@ var q = [
 )[0]
 ]"#,
     ),
+    (
+        "a comment above the entry after a lambda",
+        r#"
+var q = {
+	"a": func():
+		print(1)
+		print(2),
+	# two
+	"b": 1,
+}"#,
+        r#"
+var q = {
+	"a":
+	func():
+		print(1)
+		print(2),
+	# two
+	"b": 1,
+}"#,
+    ),
+    (
+        "a comment in the body and one above the next entry",
+        r#"
+var q = {
+	a = func():
+		print(1)
+		print(2),
+		# body
+	# two
+	b = 1,
+}"#,
+        r#"
+var q = {
+	a =
+	func():
+		print(1)
+		print(2),
+		# body
+	# two
+	b = 1,
+}"#,
+    ),
+    (
+        "comments and blank lines between two lambda entries",
+        r#"
+var q = {
+	"a": func():
+		print(1)
+		print(2),
+
+		# body
+
+	# two
+	"b": func():
+		pass,
+}"#,
+        r#"
+var q = {
+	"a":
+	func():
+		print(1)
+		print(2),
+
+		# body
+	# two
+	"b": func(): pass,
+}"#,
+    ),
+    (
+        "comments after a match and above the next entry",
+        r#"
+var q = {
+	a = func():
+		match 1:
+			1:
+				print(2)
+	,
+	# two
+	b = 1,
+}"#,
+        r#"
+var q = {
+	a =
+	func():
+		match 1:
+			1:
+				print(2)
+,
+	# two
+	b = 1,
+}"#,
+    ),
+    (
+        "a body comment before the comma of a match",
+        r#"
+var q = {
+	"a": func():
+		match 1:
+			1:
+				print(2)
+		# body
+	,
+	# two
+	"b": 1,
+}"#,
+        r#"
+var q = {
+	"a":
+	func():
+		match 1:
+			1:
+				print(2)
+		# body
+,
+	# two
+	"b": 1,
+}"#,
+    ),
 ];
 
 /// `statements` in a function of a script. The second line of the multi-line string keeps its place.
 fn script(statements: &str) -> String {
     let body = statements
         .replace('\n', "\n\t")
-        .replace("\n\t# b\"", "\n# b\"");
+        .replace("\n\t# b\"", "\n# b\"")
+        .replace("\n\t\n", "\n\n");
     format!(
         "extends Node\n\n\nfunc f() -> void:{body}\n\n\nfunc foo(_a: Variant = 0, _b: Variant = 0, _c: Variant = 0) -> Node:\n\treturn self\n"
     )

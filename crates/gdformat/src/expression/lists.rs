@@ -2,7 +2,9 @@
 
 use super::{format_concrete, format_standalone_expression};
 use crate::context::{Context, ExpressionContext};
-use crate::expression_utils::{is_any_comma, is_trailing_comma, remove_outer_parentheses};
+use crate::expression_utils::{
+    expression_contains_lambda, is_any_comma, is_trailing_comma, remove_outer_parentheses,
+};
 use crate::lambda_end::{push_after_lambda, unended_lambda};
 use crate::node::Ex;
 use crate::types::FormattedLines;
@@ -155,6 +157,7 @@ pub(super) fn format_contextless_comma_separated_list_to_multiple_lines<'a>(
         };
         let child_expression_context =
             ExpressionContext::new("", element.line(), suffix, element.end_line());
+        place_comments_above(&elements[..i], element, &mut formatted_lines, context);
         formatted_lines.extend(format_standalone_expression(
             element,
             &child_expression_context,
@@ -175,4 +178,88 @@ fn end_last_element<'a>(element: &Ex<'a>, lines: &mut FormattedLines, context: &
     if let Some(lambda) = unended_lambda(&written, lines, bracket_indent, context) {
         push_after_lambda(lines, &lambda, ",", context);
     }
+}
+
+fn is_dict_element(element: &Ex) -> bool {
+    !element.is_token() && matches!(element.data(), "c_dict_element" | "eq_dict_element")
+}
+
+/// Between a lambda and the next dictionary entry, comments from the first one indented no deeper than
+/// the entry stay above it, and earlier ones stay in the body. gdtoolkit puts them all in the body.
+fn place_comments_above(
+    previous: &[&Ex],
+    entry: &Ex,
+    lines: &mut FormattedLines,
+    context: &Context,
+) {
+    let follows_lambda = previous
+        .last()
+        .is_some_and(|element| expression_contains_lambda(element));
+    if !follows_lambda || !is_dict_element(entry) {
+        return;
+    }
+    let entry_line = entry.line() as usize;
+    let indent_of = |line: usize| {
+        context
+            .indent_match(context.gdscript_code_lines[line])
+            .len()
+    };
+    let comments = comments_in_gap(entry_line, context);
+    let Some(body_count) = comments
+        .iter()
+        .position(|&(line, _)| indent_of(line) <= indent_of(entry_line))
+    else {
+        return;
+    };
+
+    // The comma after a body ending in `match` has its own line, below the body's comments.
+    let comma = lines.pop_if(|(number, line)| number.is_some() && line.trim() == ",");
+    let written = drop_written_past(lines, body_count);
+    let body_indent = format!("{}{}", context.indent_string, context.single_indent_string);
+    lines.extend(
+        comments[written..body_count]
+            .iter()
+            .map(|(_, comment)| (None, format!("{body_indent}{comment}"))),
+    );
+    lines.extend(comma);
+    lines.extend(
+        comments[body_count..]
+            .iter()
+            .map(|(_, comment)| (None, format!("{}{comment}", context.indent_string))),
+    );
+}
+
+/// The standalone comments, with their line numbers, between `entry_line` and the code above it.
+fn comments_in_gap<'c>(entry_line: usize, context: &'c Context) -> Vec<(usize, &'c String)> {
+    let gap_start = (1..entry_line)
+        .rev()
+        .take_while(|&line| {
+            // A line holding only the commas and parentheses that end the lambda is part of the gap.
+            let code = context.gdscript_code_lines[line].trim();
+            context.standalone_comments[line].is_some() || code.chars().all(|c| ",)".contains(c))
+        })
+        .last()
+        .unwrap_or(entry_line);
+    (gap_start..entry_line)
+        .filter_map(|line| Some((line, context.standalone_comments[line].as_ref()?)))
+        .collect()
+}
+
+/// The lambda's block may already have written some of the gap's comments. Drop those past the first
+/// `keep`, and the blank lines at the end, and return how many stay.
+fn drop_written_past(lines: &mut FormattedLines, keep: usize) -> usize {
+    let mut written = lines
+        .iter()
+        .rev()
+        .take_while(|(number, _)| number.is_none())
+        .filter(|(_, line)| !line.is_empty())
+        .count();
+    while written > keep || lines.last().is_some_and(|(_, line)| line.is_empty()) {
+        if let Some((_, line)) = lines.pop()
+            && !line.is_empty()
+        {
+            written -= 1;
+        }
+    }
+    written
 }
