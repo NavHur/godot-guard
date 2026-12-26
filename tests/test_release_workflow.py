@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import subprocess
@@ -58,6 +59,94 @@ class ReleaseWorkflowTest(unittest.TestCase):
                     text=True,
                 )
                 self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+
+
+# A stand-in for gh that keeps one release in $STATE: `draft` or `public`, and the attached files. A public
+# release is only ever downloadable complete, so it records in $STATE/early any time it was public without them.
+FAKE_GH = """#!/bin/bash
+set -eu
+shift
+command=$1 tag=$2
+shift 2
+echo "$command $*" >> "$STATE/calls"
+if [ "$command" = "${FAIL_ON:-}" ]; then echo "HTTP 502" >&2; exit 1; fi
+if [ "$command" != create ] && [ ! -e "$STATE/visibility" ]; then echo "release not found" >&2; exit 1; fi
+case $command in
+  create) case " $* " in *" --draft "*) echo draft ;; *) echo public ;; esac > "$STATE/visibility" ;;
+  upload) for file; do case $file in -*) ;; *) cp "$file" "$STATE/files/" ;; esac; done ;;
+  edit) [ "$*" = --draft=false ]; echo public > "$STATE/visibility" ;;
+esac
+if [ "$(cat "$STATE/visibility")" = public ] && [ ! -e "$STATE/files/SHA256SUMS" ]; then touch "$STATE/early"; fi
+"""
+
+
+class ReleasePublishTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.state = self.root / "state"
+        (self.state / "files").mkdir(parents=True)
+        (self.root / "dist").mkdir()
+        self.archives = ["godot-guard-one.tar.gz", "godot-guard-two.tar.gz"]
+        for name in self.archives:
+            (self.root / "dist" / name).write_text(name)
+        gh = self.root / "bin/gh"
+        gh.parent.mkdir()
+        gh.write_text(FAKE_GH)
+        gh.chmod(0o755)
+
+    def publish(self, fail_on: str = "") -> int:
+        """Run the publish job's own steps; the first failing one's status, or 0."""
+        for step in yaml.safe_load(RELEASE.read_text())["jobs"]["publish"]["steps"]:
+            if "run" not in step:
+                continue
+            status = subprocess.run(
+                ["bash", "-e", "-o", "pipefail", "-c", step["run"]],
+                check=False,
+                cwd=self.root / step.get("working-directory", "."),
+                env={
+                    **os.environ,
+                    "PATH": f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}",
+                    "STATE": str(self.state),
+                    "FAIL_ON": fail_on,
+                    "TAG": "v1.2.3",
+                },
+                capture_output=True,
+            ).returncode
+            if status:
+                return status
+        return 0
+
+    def visibility(self) -> str:
+        path = self.state / "visibility"
+        return path.read_text().strip() if path.exists() else ""
+
+    def assert_published_complete(self):
+        self.assertEqual(self.visibility(), "public")
+        self.assertFalse((self.state / "early").exists(), "public before its files were attached")
+        files = self.state / "files"
+        self.assertEqual(sorted(path.name for path in files.iterdir()), ["SHA256SUMS", *self.archives])
+        listed = [line.split() for line in (files / "SHA256SUMS").read_text().splitlines()]
+        actual = [[hashlib.sha256((files / name).read_bytes()).hexdigest(), name] for name in self.archives]
+        self.assertEqual(listed, actual)
+
+    def test_a_release_is_public_only_with_its_binaries_and_checksums(self):
+        self.assertEqual(self.publish(), 0)
+        self.assert_published_complete()
+
+    def test_a_rerun_finishes_the_draft_a_failed_publish_left(self):
+        for step in ("upload", "edit"):
+            with self.subTest(step=step):
+                self.assertNotEqual(self.publish(fail_on=step), 0)
+                self.assertEqual(self.visibility(), "draft")
+        self.assertEqual(self.publish(), 0)
+        self.assert_published_complete()
+        self.assertEqual((self.state / "calls").read_text().count("create"), 1)
+
+    def test_a_failed_lookup_creates_no_second_release(self):
+        self.assertNotEqual(self.publish(fail_on="view"), 0)
+        self.assertEqual(self.visibility(), "")
 
 
 class ReleaseTagTest(unittest.TestCase):

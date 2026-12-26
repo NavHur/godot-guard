@@ -91,7 +91,21 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Attach the binaries to the release
+      - name: Checksum the binaries
+        working-directory: dist
+        run: sha256sum -- *.tar.gz > SHA256SUMS
+      # The release stays a draft, which only maintainers see, until every file is attached. A rerun finds the draft.
+      - name: Attach the binaries to a draft release and publish it
+        id: publish
+        shell: bash
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --generate-notes
-          gh release upload "$TAG" dist/*.tar.gz --clobber
+          if ! found=$(gh release view "$TAG" 2>&1); then
+            # Drafts can share a tag, so create one only when GitHub says there is none.
+            if ! grep --quiet --fixed-strings 'release not found' <<< "$found"; then
+              printf '%s\n' "$found" >&2
+              exit 1
+            fi
+            gh release create "$TAG" --draft --title "$TAG" --generate-notes
+          fi
+          gh release upload "$TAG" dist/*.tar.gz dist/SHA256SUMS --clobber
+          gh release edit "$TAG" --draft=false
