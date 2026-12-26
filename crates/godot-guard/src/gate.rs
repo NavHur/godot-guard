@@ -12,7 +12,7 @@ use crate::error::{Failure, Result};
 use crate::jobs::worker_count;
 use crate::schedule::{Out, Phase, Step, run_steps};
 use crate::scripts::Scripts;
-use crate::selection::{self, Extent, Scope};
+use crate::selection::{self, Extent, Scope, Selection};
 use crate::sources::Sources;
 use crate::toolkit;
 use crate::tools::{self, Echo, Env, Scratch, run_godot, run_process};
@@ -21,7 +21,7 @@ pub const ANALYZER: &str = include_str!("../templates/analyze_scripts.gd");
 
 /// The analyzer's list of scripts, written beside its script when the step runs.
 fn script_list(analyzer: &Path) -> PathBuf {
-    analyzer.with_file_name("scripts.txt")
+    analyzer.with_file_name("scripts.json")
 }
 
 /// Godot steps in order up to the tests, as (name, args after --headless --path ROOT); smoke follows the
@@ -162,8 +162,10 @@ fn analyzer_step<'a>(plan: &'a Plan<'a>, args: Vec<String>) -> Step<'a> {
     let run = step.action;
     let action = move |echo: Option<Echo>, env: &Env| {
         let list = script_list(plan.analyzer);
-        let scripts = selection::scanned_files(plan.config)?;
-        fs::write(&list, scripts.join("\n")).map_err(|e| Failure::crash(list.display(), e))?;
+        let scripts = selection::resolve(plan.config, Selection::Files(&[]))?.scripts;
+        let json =
+            serde_json::to_string(&scripts).map_err(|e| Failure::crash(list.display(), e))?;
+        fs::write(&list, json).map_err(|e| Failure::crash(list.display(), e))?;
         run(echo, env)
     };
     Step::new(step.name, step.phase, Box::new(action))

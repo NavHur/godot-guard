@@ -5,8 +5,9 @@ mod common;
 
 use common::Repo;
 use common::shim::{CLEAN, Shim};
+use godot_guard::godot_warnings::REQUIRED;
 
-/// The scripts the analyzer step was given, one per line, by a fake Godot that prints its list.
+/// The scripts the analyzer step was given, by a fake Godot that prints its list.
 fn analyzed_scripts(files: &[(&str, &str)], config: &str) -> Vec<String> {
     let shim = Shim::new();
     for (name, text) in files {
@@ -21,7 +22,7 @@ fn analyzed_scripts(files: &[(&str, &str)], config: &str) -> Vec<String> {
     assert_eq!(run.status, 0, "{run:?}");
     let (_, output) = run.stdout.split_once("== analyzer\n").unwrap();
     let (list, _) = output.split_once("== analyzer passed").unwrap();
-    list.lines().map(str::to_owned).collect()
+    serde_json::from_str(list).unwrap()
 }
 
 #[test]
@@ -46,6 +47,52 @@ fn the_analyzer_covers_a_script_that_an_earlier_step_wrote() {
         analyzed_scripts(&[], config),
         ["a.gd", "b.gd", "c.gd", "made.gd"]
     );
+}
+
+#[test]
+fn the_analyzer_gets_a_name_with_a_newline_whole() {
+    let config = "gate: {import: false, smoke: false}\n";
+    assert_eq!(
+        analyzed_scripts(&[("\na.gd", CLEAN)], config),
+        ["\na.gd", "a.gd", "b.gd", "c.gd"]
+    );
+}
+
+#[test]
+fn the_analyzer_fails_when_an_earlier_step_removes_a_configured_path() {
+    let shim = Shim::new();
+    let config =
+        "paths: [a.gd, b.gd]\ngate: {import: false, smoke: false, steps: ['mv b.gd b.old']}\n";
+    shim.repo.write(".godot-guard.yml", config);
+    let run = shim.run(&["gate"]);
+    assert_ne!(run.status, 0, "{run:?}");
+    let output = format!("{}{}", run.stdout, run.stderr);
+    assert!(output.contains("paths: 'b.gd' does not exist"), "{run:?}");
+}
+
+/// The warnings a fake Godot is told to require; None without `--at-error`.
+fn required_of_godot(config: &str) -> Option<Vec<String>> {
+    let shim = Shim::new();
+    let only = "gate: {import: false, smoke: false}\n";
+    shim.repo
+        .write(".godot-guard.yml", &format!("{config}{only}"));
+    let run = shim.run(&["gate"]);
+    assert_eq!(run.status, 0, "{run:?}");
+    let call = shim.calls().pop().expect("an analyzer call");
+    let (_, names) = call.split_once(" --at-error ")?;
+    Some(names.split(',').map(str::to_owned).collect())
+}
+
+#[test]
+fn the_analyzer_requires_what_the_config_does_not_relax() {
+    let (relaxed, kept) = (REQUIRED[0].0, REQUIRED[1].0);
+    let names = required_of_godot(&format!("relaxed-warnings: [{relaxed}]\n")).unwrap();
+    assert!(!names.iter().any(|name| name == relaxed), "{names:?}");
+    assert!(names.iter().any(|name| name == kept), "{names:?}");
+    for level in ["warn", "off"] {
+        let config = format!("rules: {{analyzer-config: {level}}}\n");
+        assert_eq!(required_of_godot(&config), None, "{level}");
+    }
 }
 
 /// The analyzer step of a strict project under a real headless Godot: its status and output. None unless
@@ -84,6 +131,17 @@ fn a_real_analyzer_passes_a_clean_project_and_fails_one_without_scripts() {
         assert_eq!(run.status, status, "{run:?}");
         assert!(run.stdout.contains(message), "{run:?}");
     }
+}
+
+#[test]
+fn a_real_analyzer_loads_a_name_with_a_newline_and_not_its_sibling_twice() {
+    let broken = "extends Node\n\nvar x: int = \"bad\"\n";
+    let Some(run) = really_analyzed(&[("a.gd", CLEAN), ("\na.gd", broken)], "") else {
+        return;
+    };
+    assert_eq!(run.status, 1, "{run:?}");
+    let message = "Analyzed 2 scripts, 1 failed to load.";
+    assert!(run.stdout.contains(message), "{run:?}");
 }
 
 #[test]

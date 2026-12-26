@@ -15,7 +15,7 @@ use regex::Regex;
 /// The analyzer copy that `call` ran, which must read its scripts from a list beside it.
 fn analyzer_copy(call: &str, root: &str) -> String {
     let analyzer = Regex::new(&format!(
-        r"^godot --headless --path {} --script (/\S+/analyze_scripts\.gd) -- --scripts /\S+/scripts\.txt --at-error [a-z_,]+$",
+        r"^godot --headless --path {} --script (/\S+/analyze_scripts\.gd) -- --scripts /\S+/scripts\.json --at-error [a-z_,]+$",
         regex::escape(root)
     ))
     .unwrap();

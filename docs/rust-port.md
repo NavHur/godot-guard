@@ -78,8 +78,8 @@ Allowed deviations:
   paths. For dangling links and non-files, 0.4.0’s `os.walk`
   listed both, format and lint reported read errors, and check crashed.
   The Rust port previously filtered them only for subset checks through
-  `Scope::existing_in`. Godot import and analysis scan independently and
-  can still fail on these entries.
+  `Scope::existing_in`. Godot's import scans independently and can still
+  fail on these entries.
 - From 0.7.2, only Rust accepts `nested-ternary: error`. The default
   `warn` level and `off` remain equivalent to 0.4.0.
 - A stop (SIGINT or SIGTERM) sends SIGTERM to each child's session and
