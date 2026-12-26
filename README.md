@@ -42,6 +42,10 @@ it: `cargo install --locked --git https://github.com/PedroNavHur/godot-guard --t
 Godot is found through `$GODOT`, `godot` or `godot4` on PATH, or
 `/Applications/Godot.app`.
 
+`init` writes the hooks and the CI workflow at the git root, also for a project
+below it. If git already has another `core.hooksPath` (Husky sets one), `init`
+keeps it and says which hooks to call from yours.
+
 The hooks `init` installs run `.venv/bin/godot-guard` when it exists, then
 `godot-guard` on PATH, so a project moving from the Python package (0.4.0 and
 earlier, `pip install` of `godot-guard @ git+...`) removes that package from

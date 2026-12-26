@@ -61,6 +61,11 @@ Allowed deviations:
   0.4.0 scaffolds the pip requirement. The port's `quality.yml` is
   `crates/godot-guard/templates/quality.yml`; the Python package's templates
   still serve 0.4.0.
+- `init` in a project below the git root writes the hooks and the workflow at
+  the root, where git and GitHub read them, and both change to the project
+  first. It keeps a `core.hooksPath` that is already set to something else, and
+  writes a bare minor as `X.Y.0`. 0.4.0 writes them in the project, replaces the
+  path, and writes the bare minor, which `setup-godot` refuses.
 - Additions since 0.5.0 have no 0.4.0 counterpart: `complexity --json`
   (0.6.0) and `gate.test-commands` (0.7.0; 0.4.0 rejects the key). The
   config `init` writes is `crates/godot-guard/templates/godot-guard.yml`, so it

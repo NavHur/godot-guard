@@ -20,7 +20,7 @@ exec "$guard" gate --fast --staged
 host-check sets `HOST_CHECK_ACTIVE=1` for its job and refuses to nest, so a
 commit or push that already runs inside a host-check job calls the guard
 directly. `.githooks/pre-push`: the same with `gate` (full). `init` runs
-`git config core.hooksPath .githooks` and says so.
+`git config core.hooksPath .githooks` unless another path is set.
 
 `.github/workflows/quality.yml`: checkout, setup-python 3.12,
 `pip install -r tools/requirements-lint.txt`,

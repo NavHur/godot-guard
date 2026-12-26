@@ -182,14 +182,88 @@ fn init_without_a_requirements_file_writes_none() {
 }
 
 #[test]
-fn newer_minor_version_is_used_as_is() {
+fn another_minor_version_gets_a_patch_number() {
     let repo = init_repo();
     repo.write(
         "project.godot",
         "config/features=PackedStringArray(\"4.8\", \"Forward Plus\")\n",
     );
     assert_eq!(repo.run(&["init"]).status, 0);
-    assert!(read(&repo.root, ".github/workflows/quality.yml").contains("version: 4.8\n"));
+    assert!(read(&repo.root, ".github/workflows/quality.yml").contains("version: 4.8.0\n"));
+}
+
+fn git(directory: &Path, args: &[&str]) -> String {
+    let output = Command::new("git")
+        .args(args)
+        .current_dir(directory)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "git {args:?}: {output:?}");
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+#[test]
+fn init_below_the_git_root_installs_hooks_and_ci_that_run() {
+    let project = "my game's";
+    let repo = Repo::new(&[], None);
+    let top = &repo.root;
+    git(top, &["init", "-q"]);
+    fs::remove_file(top.join("project.godot")).unwrap();
+    repo.write(
+        &format!("{project}/project.godot"),
+        &common::strict_project(),
+    );
+    repo.write(&format!("{project}/bad.gd"), "extends Node\nvar  x=1\n");
+    let binary = env!("CARGO_BIN_EXE_godot-guard");
+    let root = top.join(project);
+    let init = Command::new(binary)
+        .arg("init")
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert!(init.status.success(), "{init:?}");
+    assert!(root.join(".godot-guard.yml").is_file());
+    assert!(!root.join(".githooks").exists() && !root.join(".github").exists());
+    assert!(
+        read(top, ".github/workflows/quality.yml")
+            .contains("working-directory: \"my game's\"\n        run: godot-guard gate\n")
+    );
+
+    git(top, &["add", "-A"]);
+    let tools = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(binary, tools.path().join("godot-guard")).unwrap();
+    let path = format!(
+        "{}:{}",
+        tools.path().display(),
+        std::env::var("PATH").unwrap()
+    );
+    let commit = Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm"])
+        .arg("x")
+        .current_dir(top)
+        .env("PATH", path)
+        .env("HOST_CHECK_ACTIVE", "1")
+        .output()
+        .unwrap();
+    let output = String::from_utf8_lossy(&commit.stderr) + String::from_utf8_lossy(&commit.stdout);
+    assert!(
+        !commit.status.success() && output.contains("would reformat bad.gd"),
+        "{output}"
+    );
+}
+
+#[test]
+fn init_keeps_a_hooks_path_that_is_already_set() {
+    let repo = init_repo();
+    git(&repo.root, &["config", "core.hooksPath", ".husky/_"]);
+    let run = repo.run(&["init"]);
+    assert_eq!(run.status, 0, "{run:?}");
+    assert_eq!(git(&repo.root, &["config", "core.hooksPath"]), ".husky/_");
+    assert!(
+        run.stdout
+            .contains("kept git config core.hooksPath .husky/_: call .githooks/pre-commit"),
+        "{run:?}"
+    );
 }
 
 const HOST_CHECK: &str = r#"#!/bin/sh
