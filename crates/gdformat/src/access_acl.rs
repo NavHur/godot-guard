@@ -10,6 +10,8 @@ mod linux {
     use std::ptr;
 
     const NAME: &CStr = c"system.posix_acl_access";
+    /// What a directory gives to the files created in it.
+    const DEFAULT_NAME: &CStr = c"system.posix_acl_default";
 
     /// Give `to` the access ACL of `from`. If `from` has none, remove the one that `to` got from its directory.
     /// On a file system without ACLs there is nothing to do.
@@ -20,21 +22,28 @@ mod linux {
             let error = io::Error::last_os_error();
             return match error.raw_os_error() {
                 Some(libc::EOPNOTSUPP) => Ok(()),
-                Some(libc::ENODATA) => clear_inherited_acl(to),
+                Some(libc::ENODATA) => remove_acl(to, NAME),
                 _ => Err(error),
             };
         };
         copy_acl_value(from, to, size)
     }
 
-    fn clear_inherited_acl(to: &File) -> io::Result<()> {
+    /// Remove the ACLs that `directory` has or would give to a file created in it.
+    pub(crate) fn remove_acls(directory: &File) -> io::Result<()> {
+        remove_acl(directory, NAME)?;
+        remove_acl(directory, DEFAULT_NAME)
+    }
+
+    fn remove_acl(file: &File, name: &CStr) -> io::Result<()> {
         // SAFETY: the name ends in NUL.
-        if unsafe { libc::fremovexattr(to.as_raw_fd(), NAME.as_ptr()) } == 0 {
+        if unsafe { libc::fremovexattr(file.as_raw_fd(), name.as_ptr()) } == 0 {
             return Ok(());
         }
-        match io::Error::last_os_error() {
-            error if error.raw_os_error() == Some(libc::ENODATA) => Ok(()),
-            error => Err(error),
+        let error = io::Error::last_os_error();
+        match error.raw_os_error() {
+            Some(libc::ENODATA | libc::EOPNOTSUPP) => Ok(()),
+            _ => Err(error),
         }
     }
 
@@ -54,7 +63,7 @@ mod linux {
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) use linux::copy_access_acl;
+pub(crate) use linux::{copy_access_acl, remove_acls};
 
 #[cfg(target_os = "macos")]
 mod macos {
@@ -78,6 +87,19 @@ mod macos {
         let Some(acl) = source_or_empty_acl(from)? else {
             return Ok(());
         };
+        set_and_free(to, acl)
+    }
+
+    /// Remove the ACL of `directory`, with the entries that a file created in it would inherit.
+    pub(crate) fn remove_acls(directory: &File) -> io::Result<()> {
+        match set_and_free(directory, empty_acl()?) {
+            Err(error) if error.raw_os_error() == Some(libc::ENOTSUP) => Ok(()),
+            removed => removed,
+        }
+    }
+
+    /// Set `acl` on `to`, and free it.
+    fn set_and_free(to: &File, acl: *mut c_void) -> io::Result<()> {
         // SAFETY: `acl` is a live ACL, and the descriptor is open.
         let set = match unsafe { acl_set_fd_np(to.as_raw_fd(), acl, ACL_TYPE_EXTENDED) } {
             0 => Ok(()),
@@ -115,10 +137,15 @@ mod macos {
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) use macos::copy_access_acl;
+pub(crate) use macos::{copy_access_acl, remove_acls};
 
 // ceiling: only the release platforms keep ACLs. Another Unix that needs them gets its own function above.
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub(crate) fn copy_access_acl(_from: &std::fs::File, _to: &std::fs::File) -> std::io::Result<()> {
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+pub(crate) fn remove_acls(_directory: &std::fs::File) -> std::io::Result<()> {
     Ok(())
 }

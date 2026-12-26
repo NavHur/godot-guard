@@ -2,6 +2,7 @@
 
 mod common;
 
+use std::ffi::OsString;
 #[cfg(target_os = "linux")]
 use std::ffi::{CStr, CString};
 use std::fs;
@@ -10,6 +11,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::os::unix::process::CommandExt;
 #[cfg(target_os = "linux")]
+use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -169,6 +171,13 @@ fn format_with_file_size_limit(repo: &Repo, bytes: libc::rlim_t) -> Output {
 /// does on another user's script. A seccomp filter does this without a second user.
 #[cfg(target_os = "linux")]
 fn format_refusing(repo: &Repo, number: libc::c_long) -> Output {
+    let refusal = libc::SECCOMP_RET_ERRNO | libc::EPERM as u32;
+    format_filtered(repo, number, refusal)
+}
+
+/// `godot-guard format` in a process where a seccomp filter takes `action` on the system call `number`.
+#[cfg(target_os = "linux")]
+fn format_filtered(repo: &Repo, number: libc::c_long, action: u32) -> Output {
     let statement = |code: u32, k: u32| libc::sock_filter {
         code: code as u16,
         jt: 0,
@@ -182,10 +191,7 @@ fn format_refusing(repo: &Repo, number: libc::c_long) -> Output {
             jf: 1,
             ..statement(libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K, number as u32)
         },
-        statement(
-            libc::BPF_RET | libc::BPF_K,
-            libc::SECCOMP_RET_ERRNO | libc::EPERM as u32,
-        ),
+        statement(libc::BPF_RET | libc::BPF_K, action),
         statement(libc::BPF_RET | libc::BPF_K, libc::SECCOMP_RET_ALLOW),
     ];
     // SAFETY: `prctl` is a plain system call, and the filter it reads lives in the closure.
@@ -207,21 +213,23 @@ fn format_refusing(repo: &Repo, number: libc::c_long) -> Output {
     }
 }
 
+/// The names in `directory`, in order.
+fn names(directory: &Path) -> Vec<OsString> {
+    let entries = fs::read_dir(directory).unwrap();
+    let mut names: Vec<_> = entries.map(|entry| entry.unwrap().file_name()).collect();
+    names.sort();
+    names
+}
+
 /// Run `format` on a long unformatted script, and require that it fails with `error` and changes nothing.
 fn assert_failed_format_keeps_the_script(format: impl FnOnce(&Repo) -> Output, error: &str) {
     let source = "var x=1\n".repeat(2000);
     let repo = repo(None);
     repo.write("a.gd", &source);
-    let names = || {
-        let entries = fs::read_dir(&repo.root).unwrap();
-        let mut names: Vec<_> = entries.map(|entry| entry.unwrap().file_name()).collect();
-        names.sort();
-        names
-    };
-    let before = names();
+    let before = names(&repo.root);
     let ran = format(&repo);
     assert!(script(&repo) == source, "the script changed");
-    assert_eq!(names(), before);
+    assert_eq!(names(&repo.root), before);
     assert_eq!(ran.status.code(), Some(1));
     let stderr = String::from_utf8(ran.stderr).unwrap();
     assert!(
@@ -253,6 +261,8 @@ fn a_script_whose_owner_cannot_be_kept_is_left_alone() {
 
 #[cfg(target_os = "linux")]
 const ACCESS_ACL: &CStr = c"system.posix_acl_access";
+#[cfg(target_os = "linux")]
+const DEFAULT_ACL: &CStr = c"system.posix_acl_default";
 
 /// An ACL as Linux stores it: the owner reads and writes, the user 65534 reads, the group and others get
 /// nothing. A file with it has mode 0640, though its group may not read it.
@@ -294,13 +304,18 @@ fn set_acl(path: &Path, name: &CStr, acl: &[u8]) {
 /// The access ACL of the file at `path`, if it has one beyond its mode.
 #[cfg(target_os = "linux")]
 fn access_acl(path: &Path) -> Option<Vec<u8>> {
+    acl_of(path, ACCESS_ACL)
+}
+
+#[cfg(target_os = "linux")]
+fn acl_of(path: &Path, name: &CStr) -> Option<Vec<u8>> {
     let path = CString::new(path.as_os_str().as_bytes()).unwrap();
     let mut acl = [0_u8; 256];
     // SAFETY: both strings end in NUL, and the length is that of the buffer.
     let size = unsafe {
         libc::getxattr(
             path.as_ptr(),
-            ACCESS_ACL.as_ptr(),
+            name.as_ptr(),
             acl.as_mut_ptr().cast(),
             acl.len(),
         )
@@ -336,10 +351,12 @@ fn format_gives_a_script_no_acl_from_its_directory() {
     let path = repo.write("a.gd", "var x=1\n");
     fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
     // Set after the script exists, so that only a new file inherits it.
-    set_acl(&repo.root, c"system.posix_acl_default", &one_reader_acl());
+    set_acl(&repo.root, DEFAULT_ACL, &one_reader_acl());
+    let before = names(&repo.root);
     let ran = repo.run(&["format"]);
     assert_eq!(ran.status, 0, "{}", ran.stderr);
     assert_eq!(script(&repo), "var x = 1\n");
+    assert_eq!(names(&repo.root), before);
     assert_eq!(access_acl(&path), None);
     assert_eq!(
         fs::metadata(&path).unwrap().permissions().mode() & 0o777,
@@ -359,6 +376,37 @@ fn a_script_whose_acl_cannot_be_kept_is_left_alone() {
             ran
         },
         "Operation not permitted",
+    );
+}
+
+/// Killed as it sets the ACL, the last step, the format leaves its staging directory to be read.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_replacement_is_private_and_has_its_mode_before_its_acl() {
+    let repo = repo(None);
+    let path = repo.write("a.gd", "var x=1\n");
+    set_acl(&path, ACCESS_ACL, &one_reader_acl());
+    set_acl(&repo.root, DEFAULT_ACL, &one_reader_acl());
+    let before = names(&repo.root);
+
+    let kill = libc::SECCOMP_RET_KILL_PROCESS;
+    let ran = format_filtered(&repo, libc::SYS_fsetxattr, kill);
+
+    assert_eq!(ran.status.signal(), Some(libc::SIGSYS));
+    let mut left = names(&repo.root);
+    left.retain(|name| !before.contains(name));
+    let [staging] = &left[..] else {
+        panic!("one staging directory, not {left:?}")
+    };
+    assert!(staging.as_bytes().starts_with(b".gdformat-"));
+    let staging = repo.root.join(staging);
+    let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!((mode(&staging), access_acl(&staging)), (0o700, None));
+    assert_eq!(acl_of(&staging, DEFAULT_ACL), None);
+    let replacement = staging.join(&names(&staging)[0]);
+    assert_eq!(
+        (mode(&replacement), access_acl(&replacement)),
+        (0o640, None)
     );
 }
 
