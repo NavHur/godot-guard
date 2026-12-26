@@ -314,9 +314,15 @@ fn baseline_only_commit_checks_forbidden_debt_in_the_index() {
     assert_eq!(run.stdout, "godot-guard gate: no GDScript files selected\n");
 }
 
+/// Whether the hook's Git can discover the worktree top from the project.
+enum Discovery {
+    Normal,
+    /// A ceiling blocks Git discovery above the project.
+    BlockedAtWorktree,
+}
+
 /// Commit a badly formatted script through a linked worktree hook that changes into game/.
-/// A ceiling blocks Git discovery above the project.
-fn commit_through_a_hook(config: &str, ceiling: bool) -> (bool, String) {
+fn commit_through_a_hook(config: &str, discovery: Discovery) -> (bool, String) {
     let repo = common::Repo::new(&[], None);
     let main = repo.root.join("main");
     let linked = repo.root.join("linked");
@@ -341,8 +347,10 @@ fn commit_through_a_hook(config: &str, ceiling: bool) -> (bool, String) {
     command
         .args(["-c", "user.name=t", "-c", "user.email=t@t.invalid"])
         .args(["commit", "-m", "bad"])
-        .current_dir(&linked);
-    if ceiling {
+        .current_dir(&linked)
+        // Keep Git's diagnostics untranslated for the assertions.
+        .env("LC_ALL", "C");
+    if matches!(discovery, Discovery::BlockedAtWorktree) {
         command.env(
             "GIT_CEILING_DIRECTORIES",
             fs::canonicalize(&linked).unwrap(),
@@ -356,7 +364,7 @@ fn commit_through_a_hook(config: &str, ceiling: bool) -> (bool, String) {
 #[test]
 fn a_hook_in_a_linked_worktree_checks_a_project_below_the_top() {
     for config in ["paths: [scripts]\n", "paths: [.]\n"] {
-        let (committed, printed) = commit_through_a_hook(config, false);
+        let (committed, printed) = commit_through_a_hook(config, Discovery::Normal);
         assert!(!committed, "{printed}");
         assert!(
             printed.contains("would reformat scripts/bad.gd"),
@@ -367,7 +375,8 @@ fn a_hook_in_a_linked_worktree_checks_a_project_below_the_top() {
 
 #[test]
 fn a_hook_that_cannot_find_the_worktree_top_fails_with_the_reason() {
-    let (committed, printed) = commit_through_a_hook("paths: [scripts]\n", true);
+    let (committed, printed) =
+        commit_through_a_hook("paths: [scripts]\n", Discovery::BlockedAtWorktree);
     assert!(!committed, "{printed}");
     assert!(
         printed.contains("git rev-parse --absolute-git-dir failed: fatal: not a git repository"),
