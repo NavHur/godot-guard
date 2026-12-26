@@ -61,22 +61,39 @@ class ReleaseWorkflowTest(unittest.TestCase):
                 self.assertEqual(result.returncode, status, result.stdout + result.stderr)
 
 
-# A stand-in for gh that keeps one release in $STATE: `draft` or `public`, and the attached files. A public
-# release is only ever downloadable complete, so it records in $STATE/early any time it was public without them.
+# A stand-in for gh that keeps one release in $STATE: `draft` or `public`, and the attached files. It records
+# in $STATE/early any time the release was public without one of the $EXPECTED files.
 FAKE_GH = """#!/bin/bash
 set -eu
+group=$1
 shift
-command=$1 tag=$2
-shift 2
+if [ "$group" = api ]; then command=list; else command=$1; shift; fi
 echo "$command $*" >> "$STATE/calls"
-if [ "$command" = "${FAIL_ON:-}" ]; then echo "HTTP 502" >&2; exit 1; fi
+# gh reports some failed lookups as a missing release.
+if [ "$command" = "${FAIL_ON:-}" ] || [ "$command ${FAIL_ON:-}" = "view list" ]; then echo "release not found" >&2; exit 1; fi
+if [ "$command" = list ]; then
+  [ "$*" = "--paginate repos/$GH_REPO/releases" ]
+  echo '[{"id": 1, "tag_name": "v0.0.1"}]'
+  if [ -e "$STATE/visibility" ]; then echo '[{"id": 2, "tag_name": "v1.2.3"}]'; fi
+  exit
+fi
+shift
 if [ "$command" != create ] && [ ! -e "$STATE/visibility" ]; then echo "release not found" >&2; exit 1; fi
 case $command in
   create) case " $* " in *" --draft "*) echo draft ;; *) echo public ;; esac > "$STATE/visibility" ;;
-  upload) for file; do case $file in -*) ;; *) cp "$file" "$STATE/files/" ;; esac; done ;;
+  upload)
+    clobber=
+    case " $* " in *" --clobber "*) clobber=1 ;; esac
+    for file; do
+      case $file in -*) continue ;; esac
+      if [ -z "$clobber" ] && [ -e "$STATE/files/${file##*/}" ]; then echo "asset already exists" >&2; exit 1; fi
+      cp "$file" "$STATE/files/"
+    done ;;
   edit) [ "$*" = --draft=false ]; echo public > "$STATE/visibility" ;;
 esac
-if [ "$(cat "$STATE/visibility")" = public ] && [ ! -e "$STATE/files/SHA256SUMS" ]; then touch "$STATE/early"; fi
+if [ "$(cat "$STATE/visibility")" = public ]; then
+  for name in $EXPECTED; do [ -e "$STATE/files/$name" ] || touch "$STATE/early"; done
+fi
 """
 
 
@@ -88,20 +105,24 @@ class ReleasePublishTest(unittest.TestCase):
         self.state = self.root / "state"
         (self.state / "files").mkdir(parents=True)
         (self.root / "dist").mkdir()
-        self.archives = ["godot-guard-one.tar.gz", "godot-guard-two.tar.gz"]
-        for name in self.archives:
-            (self.root / "dist" / name).write_text(name)
+        matrix = yaml.safe_load(RELEASE.read_text())["jobs"]["build"]["strategy"]["matrix"]["include"]
+        self.archives = sorted(f"godot-guard-{build['target']}.tar.gz" for build in matrix)
+        self.build_archives("first build")
         gh = self.root / "bin/gh"
         gh.parent.mkdir()
         gh.write_text(FAKE_GH)
         gh.chmod(0o755)
 
-    def publish(self, fail_on: str = "") -> int:
-        """Run the publish job's own steps; the first failing one's status, or 0."""
+    def build_archives(self, build: str):
+        for name in self.archives:
+            (self.root / "dist" / name).write_text(f"{build} of {name}")
+
+    def publish(self, fail_on: str = "") -> subprocess.CompletedProcess:
+        """Run the publish job's own steps; the first failing one's result, or the last one's."""
         for step in yaml.safe_load(RELEASE.read_text())["jobs"]["publish"]["steps"]:
             if "run" not in step:
                 continue
-            status = subprocess.run(
+            result = subprocess.run(
                 ["bash", "-e", "-o", "pipefail", "-c", step["run"]],
                 check=False,
                 cwd=self.root / step.get("working-directory", "."),
@@ -109,44 +130,78 @@ class ReleasePublishTest(unittest.TestCase):
                     **os.environ,
                     "PATH": f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}",
                     "STATE": str(self.state),
+                    "EXPECTED": " ".join(["SHA256SUMS", *self.archives]),
                     "FAIL_ON": fail_on,
+                    "GH_REPO": "owner/repo",
                     "TAG": "v1.2.3",
                 },
                 capture_output=True,
-            ).returncode
-            if status:
-                return status
-        return 0
+                text=True,
+            )
+            if result.returncode:
+                break
+        return result
+
+    def assert_publishes(self):
+        result = self.publish()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def visibility(self) -> str:
         path = self.state / "visibility"
         return path.read_text().strip() if path.exists() else ""
+
+    def creations(self) -> int:
+        calls = (self.state / "calls").read_text().splitlines()
+        return sum(call.startswith("create ") for call in calls)
 
     def assert_published_complete(self):
         self.assertEqual(self.visibility(), "public")
         self.assertFalse((self.state / "early").exists(), "public before its files were attached")
         files = self.state / "files"
         self.assertEqual(sorted(path.name for path in files.iterdir()), ["SHA256SUMS", *self.archives])
-        listed = [line.split() for line in (files / "SHA256SUMS").read_text().splitlines()]
-        actual = [[hashlib.sha256((files / name).read_bytes()).hexdigest(), name] for name in self.archives]
-        self.assertEqual(listed, actual)
+        listed = sorted((files / "SHA256SUMS").read_text().splitlines())
+        actual = [f"{hashlib.sha256((files / name).read_bytes()).hexdigest()}  {name}" for name in self.archives]
+        self.assertEqual(listed, sorted(actual))
 
     def test_a_release_is_public_only_with_its_binaries_and_checksums(self):
-        self.assertEqual(self.publish(), 0)
+        self.assert_publishes()
         self.assert_published_complete()
 
     def test_a_rerun_finishes_the_draft_a_failed_publish_left(self):
         for step in ("upload", "edit"):
             with self.subTest(step=step):
-                self.assertNotEqual(self.publish(fail_on=step), 0)
+                self.assertNotEqual(self.publish(fail_on=step).returncode, 0)
                 self.assertEqual(self.visibility(), "draft")
-        self.assertEqual(self.publish(), 0)
+        self.assert_publishes()
         self.assert_published_complete()
-        self.assertEqual((self.state / "calls").read_text().count("create"), 1)
+        self.assertEqual(self.creations(), 1)
 
-    def test_a_failed_lookup_creates_no_second_release(self):
-        self.assertNotEqual(self.publish(fail_on="view"), 0)
+    def test_a_retry_with_a_missing_archive_leaves_the_draft_alone(self):
+        self.assertNotEqual(self.publish(fail_on="edit").returncode, 0)
+        manifest = self.state / "files/SHA256SUMS"
+        checksums = manifest.read_text()
+        (self.root / "dist" / self.archives[0]).unlink()
+        self.assertNotEqual(self.publish().returncode, 0)
+        self.assertEqual(self.visibility(), "draft")
+        self.assertEqual(manifest.read_text(), checksums)
+
+    def test_publishing_again_replaces_a_public_releases_files(self):
+        self.assert_publishes()
+        self.build_archives("second build")
+        self.assert_publishes()
+        self.assert_published_complete()
+        attached = (self.state / "files" / self.archives[0]).read_text()
+        self.assertEqual(attached, f"second build of {self.archives[0]}")
+        self.assertEqual(self.creations(), 1)
+
+    def test_a_failed_lookup_creates_no_release(self):
+        self.assertNotEqual(self.publish(fail_on="list").returncode, 0)
         self.assertEqual(self.visibility(), "")
+
+    def test_a_failed_lookup_creates_no_second_draft(self):
+        self.assertNotEqual(self.publish(fail_on="edit").returncode, 0)
+        self.assertNotEqual(self.publish(fail_on="list").returncode, 0)
+        self.assertEqual(self.creations(), 1)
 
 
 class ReleaseTagTest(unittest.TestCase):
