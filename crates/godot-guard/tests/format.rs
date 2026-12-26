@@ -2,6 +2,11 @@
 
 mod common;
 
+use std::fs;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::process::CommandExt;
+use std::process::{Command, Output};
+
 use common::Repo;
 
 /// gdformat joins the annotation to its variable and drops the comment between them.
@@ -114,4 +119,71 @@ fn format_splits_other_keywords_from_an_adjacent_word_as_gdtoolkit_does() {
         script(&repo),
         "extends Node\nvar a = 1 or 2\nvar b = 1 as Node\n"
     );
+}
+
+/// `godot-guard format` in a process that cannot write a file past `bytes`, which fails partway through a
+/// longer one as a full disk does.
+fn format_with_file_size_limit(repo: &Repo, bytes: libc::rlim_t) -> Output {
+    let limit = libc::rlimit {
+        rlim_cur: bytes,
+        rlim_max: bytes,
+    };
+    let mut command = Command::new(env!("CARGO_BIN_EXE_godot-guard"));
+    command.arg("format").current_dir(&repo.root);
+    // SAFETY: both calls are async-signal-safe. Ignoring SIGXFSZ makes the write fail instead of killing.
+    unsafe {
+        command.pre_exec(move || {
+            libc::signal(libc::SIGXFSZ, libc::SIG_IGN);
+            match libc::setrlimit(libc::RLIMIT_FSIZE, &limit) {
+                0 => Ok(()),
+                _ => Err(std::io::Error::last_os_error()),
+            }
+        });
+    }
+    command.output().unwrap()
+}
+
+#[test]
+fn a_failed_write_keeps_the_script_and_is_not_called_reformatted() {
+    let source = "var x=1\n".repeat(2000);
+    let repo = repo(None);
+    repo.write("a.gd", &source);
+    let names = || {
+        let entries = fs::read_dir(&repo.root).unwrap();
+        let mut names: Vec<_> = entries.map(|entry| entry.unwrap().file_name()).collect();
+        names.sort();
+        names
+    };
+    let before = names();
+    let ran = format_with_file_size_limit(&repo, 4096);
+    assert!(script(&repo) == source, "the script changed");
+    assert_eq!(names(), before);
+    assert_eq!(ran.status.code(), Some(1));
+    let stderr = String::from_utf8(ran.stderr).unwrap();
+    assert!(
+        stderr.contains("Cannot open file 'a.gd': File too large"),
+        "{stderr}"
+    );
+    assert_eq!(
+        String::from_utf8(ran.stdout).unwrap(),
+        "0 files reformatted, 1 file left unchanged.\n"
+    );
+}
+
+#[test]
+fn format_keeps_a_scripts_mode_and_the_link_to_it() {
+    let repo = repo(None);
+    let shared = repo.write("shared/real.txt", "var x=1\n");
+    fs::set_permissions(&shared, fs::Permissions::from_mode(0o664)).unwrap();
+    fs::remove_file(repo.path("a.gd")).unwrap();
+    symlink("shared/real.txt", repo.path("a.gd")).unwrap();
+    let ran = repo.run(&["format"]);
+    assert_eq!(ran.status, 0, "{}", ran.stderr);
+    assert_eq!(
+        fs::read_link(repo.path("a.gd")).unwrap().to_str(),
+        Some("shared/real.txt")
+    );
+    assert_eq!(fs::read_to_string(&shared).unwrap(), "var x = 1\n");
+    let mode = fs::metadata(&shared).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o664);
 }

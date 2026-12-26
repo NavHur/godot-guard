@@ -26,6 +26,7 @@ mod node;
 mod parse;
 mod property;
 mod quotes;
+mod replace_file;
 mod safety_checks;
 mod statement_utils;
 mod summary;

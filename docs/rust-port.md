@@ -116,6 +116,11 @@ Allowed deviations:
   writes what follows a lambda into the comment that ends it. The safety check
   allows the added comma.
 - An enum value too long for its line folds. gdtoolkit crashes on it.
+- gdformat writes a script to a temporary file beside it and renames that over
+  the script, so a failed write leaves the old text and is not counted or named
+  as reformatted. gdtoolkit writes in place, which cuts the script off when the
+  disk fills up, and still says `reformatted`. The rename needs a writable
+  directory and splits a hard link; a symbolic link stays one.
 - The comment safety check needs a separate match in the output for each
   comment, standalone `gdformat` with `safety_checks: true` included.
   gdtoolkit lets one output comment stand for any number that it contains.

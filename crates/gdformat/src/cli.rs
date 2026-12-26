@@ -18,6 +18,7 @@ use crate::args::{Arguments, USAGE, parse_arguments};
 use crate::config::{CONFIG_FILE_NAME, Config, DEFAULT_CONFIG_YAML, find_config_file, load_config};
 use crate::formatter::format_code;
 use crate::parse::parse_code;
+use crate::replace_file::replace_file;
 use crate::safety_checks::{ParsedCode, SafetyError, SafetyViolation, check_formatting_safety};
 pub use crate::summary::{Summary, check_summary, format_summary};
 
@@ -449,12 +450,11 @@ fn format_one_file(
         let _ = writeln!(io.stderr, "would reformat {file_path}");
         return Some(FORMATTED);
     }
-    let mut counts = FORMATTED;
-    if let Err(error) = std::fs::write(&path, &outcome.formatted_code) {
+    if let Err(error) = replace_file(&path, &outcome.formatted_code) {
         report_cannot_open(file_path, &error, io);
-        counts += FAILED;
+        return Some(FAILED);
     }
-    Some(counts)
+    Some(FORMATTED)
 }
 
 fn report_cannot_open(file_path: &str, error: &io::Error, io: &mut Io) {
