@@ -1,6 +1,6 @@
 //! Parse GDScript sources into gdtoolkit's tree, the one seam between the rules and the parser.
 
-use gdscript::{ErrorKind, Tree};
+use gdscript::{ErrorKind, ParseError, Tree};
 use rayon::prelude::*;
 
 /// A parse tree, or the line and first message line of the error gdtoolkit raises.
@@ -20,26 +20,33 @@ pub fn parse_all(sources: &[&str]) -> Vec<Parsed> {
 pub fn parse(source: &str) -> Parsed {
     match gdscript::parse(source) {
         Ok(tree) => Parsed::Tree(tree),
-        Err(error) => {
-            let message = match &error.kind {
-                ErrorKind::Indenter(what) => match what.split_once(": ") {
-                    Some(("AssertionError", _)) | None => {
-                        what.split(": ").next().unwrap_or(what).to_owned()
-                    }
-                    Some((_, text)) => text.to_owned(),
-                },
-                _ => error
-                    .to_string()
-                    .lines()
-                    .next()
-                    .unwrap_or_default()
-                    .to_owned(),
-            };
-            let line = match error.kind {
-                ErrorKind::Dedent { line, .. } => line,
-                _ => error.line.unwrap_or(1).max(1),
-            };
-            Parsed::Error { line, message }
-        }
+        Err(error) => Parsed::Error {
+            line: error_line(&error),
+            message: error_message(&error),
+        },
+    }
+}
+
+fn error_line(error: &ParseError) -> usize {
+    match error.kind {
+        ErrorKind::Dedent { line, .. } => line,
+        _ => error.line.unwrap_or(1).max(1),
+    }
+}
+
+fn error_message(error: &ParseError) -> String {
+    match &error.kind {
+        ErrorKind::Indenter(what) => match what.split_once(": ") {
+            Some(("AssertionError", _)) | None => {
+                what.split(": ").next().unwrap_or(what).to_owned()
+            }
+            Some((_, text)) => text.to_owned(),
+        },
+        _ => error
+            .to_string()
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .to_owned(),
     }
 }
