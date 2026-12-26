@@ -288,23 +288,28 @@ impl Isolation {
 }
 
 /// Whether SIGHUP is ignored, as `nohup` starts a program that should outlive its terminal.
-fn hangup_ignored() -> bool {
+fn hangup_ignored() -> Result<bool> {
     // SAFETY: a zeroed sigaction is a valid one to write to, and a null new action only reads the current one.
-    unsafe {
+    let (queried, current) = unsafe {
         let mut current: libc::sigaction = std::mem::zeroed();
-        libc::sigaction(SIGHUP, std::ptr::null(), &mut current) == 0
-            && current.sa_sigaction == libc::SIG_IGN
+        let queried = libc::sigaction(SIGHUP, std::ptr::null(), &mut current);
+        (queried, current)
+    };
+    if queried != 0 {
+        let cause = std::io::Error::last_os_error();
+        return Err(Failure::crash("SIGHUP disposition", cause));
     }
+    Ok(current.sa_sigaction == libc::SIG_IGN)
 }
 
-/// On SIGINT, SIGTERM or SIGHUP (unless it is ignored), kill every Godot and step child `run_process` started, remove the temporary
-/// directories (user data, the staged snapshot, the analyzer), and exit with 128 plus the signal number,
-/// printing nothing more.
+/// On SIGINT, SIGTERM or SIGHUP (unless it is ignored), kill every Godot and step child `run_process`
+/// started, remove the temporary directories (user data, the staged snapshot, the analyzer), and exit with
+/// 128 plus the signal number, printing nothing more.
 ///
 /// 0.4.0 does this during a gate's steps only; this covers every command, so `run` leaves no Godot behind.
 pub fn stop_on_signals() -> Result<()> {
     let mut stops = vec![SIGINT, SIGTERM];
-    if !hangup_ignored() {
+    if !hangup_ignored()? {
         stops.push(SIGHUP);
     }
     let mut signals = Signals::new(stops).map_err(|e| Failure::crash("signal handlers", e))?;
