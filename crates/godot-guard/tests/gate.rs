@@ -12,10 +12,10 @@ use common::Repo;
 use common::shim::{CLEAN, Shim, git};
 use regex::Regex;
 
-/// The analyzer copy that `call` ran, which must lint `res://scripts` and `res://` without `addons`.
+/// The analyzer copy that `call` ran, which must read its scripts from a list beside it.
 fn analyzer_copy(call: &str, root: &str) -> String {
     let analyzer = Regex::new(&format!(
-        r"^godot --headless --path {} --script (/\S+/analyze_scripts\.gd) -- --root res://scripts --root res:// --exclude addons/\*\*$",
+        r"^godot --headless --path {} --script (/\S+/analyze_scripts\.gd) -- --scripts /\S+/scripts\.txt --at-error [a-z_,]+$",
         regex::escape(root)
     ))
     .unwrap();
@@ -363,65 +363,6 @@ fn a_missing_godot_fails_the_step_with_127() {
             "== import\ngodot-guard: Godot 4 not found: set $GODOT or put godot on PATH\n"
         )
     );
-}
-
-/// The embedded analyzer script under a real headless Godot; set GG_REAL_GODOT to run it.
-#[test]
-fn the_analyzer_under_a_real_godot() {
-    if std::env::var_os("GG_REAL_GODOT").is_none() {
-        eprintln!("skipped: set GG_REAL_GODOT to run the analyzer under Godot");
-        return;
-    }
-    let repo = Repo::new(
-        &[
-            ("a.gd", CLEAN),
-            ("scripts/b.gd", CLEAN),
-            ("empty/notes.txt", ""),
-        ],
-        None,
-    );
-    let analyzer = repo.write(".analyzer/analyze_scripts.gd", godot_guard::gate::ANALYZER);
-    let analyze = |roots: &[&str]| {
-        let mut args = vec![
-            "run".to_owned(),
-            "--headless".into(),
-            "--path".into(),
-            repo.path("."),
-        ];
-        args.extend([
-            "--script".into(),
-            analyzer.to_string_lossy().into_owned(),
-            "--".into(),
-        ]);
-        args.extend(
-            roots
-                .iter()
-                .flat_map(|root| ["--root".to_owned(), root.to_string()]),
-        );
-        repo.run(&args.iter().map(String::as_str).collect::<Vec<_>>())
-    };
-    let cases = [
-        (
-            &["res://a.gd"][..],
-            0,
-            "Analyzed 1 scripts, 0 failed to load.",
-        ),
-        (
-            &["res://missing", "res://a.gd"],
-            1,
-            "ANALYZER: root res://missing does not exist",
-        ),
-        (
-            &["res://empty"],
-            1,
-            "ANALYZER: no scripts under res://empty",
-        ),
-    ];
-    for (roots, status, message) in cases {
-        let run = analyze(roots);
-        assert_eq!(run.status, status, "{run:?}");
-        assert!(run.stdout.contains(message), "{run:?}");
-    }
 }
 
 /// A command that needs `$XDG_DATA_HOME` to be a directory and logs it.

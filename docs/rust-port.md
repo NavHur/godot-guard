@@ -109,6 +109,17 @@ Allowed deviations:
   scans nothing there and passes. A boundary's `paths` drop a leading `./`, as
   `paths` does, and may not be absolute or hold `..`. `analyzer-config` reports a
   `directory_rules` entry only where it overlaps `paths`.
+- `paths: []` is a config error; 0.4.0 scans nothing and passes.
+- The analyzer step loads the scripts `check` scans. 0.4.0's analyzer applies
+  `paths` and `exclude` itself, with other matching rules, and skips files whose
+  names start with a dot. The Rust script is
+  `crates/godot-guard/templates/analyze_scripts.gd`. It also fails when a
+  required warning's effective level is below error.
+- `run` and the gate's Godot steps also see an `ERROR:` or `WARNING:` printed
+  after unfinished output, by the `at:` line that follows it.
+- `gate --staged` in a hook in a linked worktree finds the top of the worktree
+  itself, because git sets only `GIT_DIR` there. 0.4.0 takes the project's
+  directory for the top.
 - `long-comment` does not read strings as comments. 0.4.0 and
   pedro-best-practices do.
 - `interface-cap` counts declarations on the parse tree, where 0.4.0 and

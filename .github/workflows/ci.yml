@@ -74,7 +74,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           changed=$(git diff --name-only "$BASE" HEAD -- crates/ 'Cargo.*' clippy.toml rust-toolchain.toml \
-            src/godot_guard/data/analyze_scripts.gd src/godot_guard/templates/pre-commit src/godot_guard/templates/pre-push)
+            src/godot_guard/templates/pre-commit src/godot_guard/templates/pre-push)
           if [ -n "$changed" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi

@@ -2,6 +2,9 @@
 //!
 //! The analyzer step fails only on warnings at error: Godot prints nothing for a lower level when it
 //! loads a script headless, so a warning left at warn is never checked.
+//!
+//! This reads the file's text. The analyzer step asks Godot for the effective values, which feature tags,
+//! `override.cfg`, and Godot's own directory rules can lower.
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -140,6 +143,21 @@ fn entries_off(entries: &str, line: usize, config: &Config) -> Vec<Finding> {
         .collect()
 }
 
+/// The names of the warnings the project must keep at error.
+pub fn required_warnings(config: &Config) -> Vec<&'static str> {
+    checked(&config.relaxed_warnings)
+        .map(|(name, _)| name)
+        .collect()
+}
+
+/// `REQUIRED` without the `relaxed` ones.
+fn checked(relaxed: &[String]) -> impl Iterator<Item = (&'static str, u8)> {
+    REQUIRED
+        .iter()
+        .copied()
+        .filter(|(name, _)| !relaxed.iter().any(|r| r == name))
+}
+
 /// (line, message) for warnings off, each required one set below error, and those left at a lower default.
 fn findings(
     settings: &HashMap<String, Setting>,
@@ -147,11 +165,7 @@ fn findings(
     header: usize,
 ) -> Vec<Finding> {
     let mut found = disabled(settings);
-    let checked: Vec<(&str, u8)> = REQUIRED
-        .iter()
-        .copied()
-        .filter(|(name, _)| !relaxed.iter().any(|r| r == name))
-        .collect();
+    let checked: Vec<(&str, u8)> = checked(relaxed).collect();
     let error = ERROR.to_string();
     found.extend(checked.iter().filter_map(|(name, _)| {
         let setting = settings.get(*name)?;

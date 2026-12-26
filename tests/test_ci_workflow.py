@@ -109,7 +109,7 @@ class RustDetectorTest(unittest.TestCase):
 
     def test_shared_inputs_trigger_rust_lint(self):
         base = self.base
-        for asset in ("data/analyze_scripts.gd", "templates/pre-commit", "templates/pre-push"):
+        for asset in ("templates/pre-commit", "templates/pre-push"):
             with self.subTest(asset=asset):
                 path = self.root / "src/godot_guard" / asset
                 path.parent.mkdir(parents=True, exist_ok=True)

@@ -259,7 +259,7 @@ class DevHookTest(unittest.TestCase):
 
     def test_pre_push_runs_both_suites_for_shared_assets(self):
         base = self.base
-        for asset in ("data/analyze_scripts.gd", "templates/pre-commit", "templates/pre-push"):
+        for asset in ("templates/pre-commit", "templates/pre-push"):
             with self.subTest(asset=asset):
                 self.write(f"src/godot_guard/{asset}", "changed")
                 head = self.commit()

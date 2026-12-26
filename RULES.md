@@ -73,7 +73,9 @@ set to warn or off ([SPEC.md](SPEC.md), "Ratchet baseline").
   already covers, such as Godot's default `res://addons`, is not reported.
   `relaxed-warnings` names warnings it skips; a name outside the set is a
   config error. It runs only when `check` covers the whole project, never on
-  named files or the staged gate, and is never baselined.
+  named files or the staged gate, and is never baselined. It reads the file's
+  text; at error, the gate's analyzer step also checks the levels Godot ends up
+  with after feature tags, `override.cfg` and its own directory rules.
 
 ### Pattern rules
 

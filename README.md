@@ -79,7 +79,10 @@ supported there: a staged one fails the gate, so commit the real file.
 gdformat and gdlint read the project's configs, found from the project root,
 never one above the temporary export. The Resource exclusion reads the other
 scripts in the index from the working tree, and the staged scripts'
-declarations win. `gate` is the pre-push hook and CI: format, lint, check,
+declarations win. The analyzer step loads the scripts `check` scans. With
+`analyzer-config` at error it also asks Godot for each required warning's
+effective level, and fails if a feature tag, `override.cfg`, or a directory rule
+such as Godot's default for `res://addons` lowers it. `gate` is the pre-push hook and CI: format, lint, check,
 extra steps, editor import, analyzer, tests, test commands, and a smoke run,
 timed per step.
 
@@ -301,9 +304,9 @@ Check out the commit being pushed with no tracked or untracked changes before pu
 CI (`.github/workflows/ci.yml`) runs on ready pull requests and each push to main. Both required
 checks, `test (3.9)` and `test (3.13)`, run the Python suite. The 3.13 check also runs file size and
 complexity (`NavHur/actions/checks`), ruff, ty, and on PRs, `cargo fmt --check` and clippy when Rust
-changes. Main also runs the full Rust job with `cargo test`. Both pre-push and CI treat `clippy.toml`, the
-shared analyzer, and the generated hook templates in `src/godot_guard/` as Rust inputs, because the binary
-embeds the latter two.
+changes. Main also runs the full Rust job with `cargo test`. Both pre-push and CI treat `clippy.toml` and
+the generated hook templates in `src/godot_guard/` as Rust inputs, because the binary embeds the latter.
+No CI job has Godot: `GG_REAL_GODOT=1 cargo test --test analyzer_step` runs the analyzer tests that need it.
 
 The Rust workspace is in `crates/`; [docs/rust-port.md](docs/rust-port.md)
 maps its crates, the parity tests, and releasing. The Python package in `src/`
