@@ -190,10 +190,13 @@ fn place_comments_above(
     lines: &mut FormattedLines,
     context: &Context,
 ) {
-    let follows_lambda = previous
+    let Some(lambda) = previous
         .last()
-        .is_some_and(|element| lambda_at_end(&remove_outer_parentheses(element)).is_some());
-    if !follows_lambda || !is_dict_element(entry) {
+        .and_then(|element| lambda_at_end(&remove_outer_parentheses(element)))
+    else {
+        return;
+    };
+    if !is_dict_element(entry) {
         return;
     }
     let entry_line = entry.line() as usize;
@@ -202,7 +205,8 @@ fn place_comments_above(
         let code = context.gdscript_code_lines[line];
         code.len() - code.trim_start().len()
     };
-    let comments = comments_in_gap(entry_line, context);
+    let body_end_line = last_statement_end_line(&lambda);
+    let comments = comments_in_gap(body_end_line, entry_line, context);
     let Some(body_count) = comments
         .iter()
         .position(|&(line, _)| indent_of(line) <= indent_of(entry_line))
@@ -227,9 +231,41 @@ fn place_comments_above(
     );
 }
 
-/// The standalone comments, with their line numbers, between `entry_line` and the code above it.
-fn comments_in_gap<'c>(entry_line: usize, context: &'c Context) -> Vec<(usize, &'c String)> {
-    let gap_start = (1..entry_line)
+/// The statements and branches whose last child is inside their block.
+const BLOCK_PARENTS: [&str; 10] = [
+    "if_stmt",
+    "if_branch",
+    "elif_branch",
+    "else_branch",
+    "while_stmt",
+    "for_stmt",
+    "for_stmt_typed",
+    "match_stmt",
+    "match_branch",
+    "guarded_match_branch",
+];
+
+/// The source line on which the final statement of `lambda` ends.
+fn last_statement_end_line(lambda: &Ex) -> usize {
+    let mut statement = lambda.child(-1);
+    // A block's own end is its DEDENT's, which may be on a later comment's or comma's line. A DEDENT
+    // without a column also marks a statement that ends in a nested lambda.
+    while matches!(&statement, Ex::Tree(tree) if BLOCK_PARENTS.contains(&tree.data)
+        || tree.meta.is_some_and(|meta| meta.end_column.is_none()))
+    {
+        statement = statement.child(-1);
+    }
+    statement.end_line() as usize
+}
+
+/// The standalone comments, with their line numbers, between `entry_line` and the code above it, none
+/// of them inside the lambda's final statement, which ends on `body_end_line`.
+fn comments_in_gap<'c>(
+    body_end_line: usize,
+    entry_line: usize,
+    context: &'c Context,
+) -> Vec<(usize, &'c String)> {
+    let gap_start = (body_end_line + 1..entry_line)
         .rev()
         .take_while(|&line| {
             // A line holding only the commas and parentheses that end the lambda is part of the gap.

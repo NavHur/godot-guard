@@ -410,6 +410,57 @@ var q = {
 	b = 1,
 }"#,
     ),
+    (
+        "comments inside a closed call that ends a lambda",
+        r#"
+var q = {
+	a = func():
+		print(1)
+		print(
+			2,
+			# inside
+		),
+		# body
+	# two
+	b = 1,
+}"#,
+        r#"
+var q = {
+	a =
+	func():
+		print(1)
+		print(
+			2,
+			# inside
+		),
+		# body
+	# two
+	b = 1,
+}"#,
+    ),
+    (
+        "a body comment before the comma of an `if`",
+        r#"
+var q = {
+	a = func():
+		if true:
+			print(2)
+		# body
+	,
+	# two
+	b = 1,
+}"#,
+        r#"
+var q = {
+	a =
+	func():
+		if true:
+			print(2),
+		# body
+	# two
+	b = 1,
+}"#,
+    ),
 ];
 
 /// `statements` in a function of a script. The second line of the multi-line string keeps its place.
@@ -431,6 +482,10 @@ fn a_multi_line_lambda_ends_where_godot_ends_it() {
         assert_eq!(run.status, 0, "{name}: {run:?}");
         let formatted = std::fs::read_to_string(repo.path("a.gd")).unwrap();
         assert_eq!(formatted, script(expected), "{name}:\n{formatted}");
+        let again = repo.run(&["format", "a.gd"]);
+        assert_eq!(again.status, 0, "{name}: {again:?}");
+        let reformatted = std::fs::read_to_string(repo.path("a.gd")).unwrap();
+        assert_eq!(reformatted, formatted, "{name}: unstable");
     }
 }
 
