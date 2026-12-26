@@ -12,10 +12,10 @@ use common::Repo;
 use common::shim::{CLEAN, Shim, git};
 use regex::Regex;
 
-/// The analyzer copy that `call` ran, which must lint `res://scripts` and `res://` without `addons`.
+/// The analyzer copy that `call` ran, which must read its scripts from a list beside it.
 fn analyzer_copy(call: &str, root: &str) -> String {
     let analyzer = Regex::new(&format!(
-        r"^godot --headless --path {} --script (/\S+/analyze_scripts\.gd) -- --root res://scripts --root res:// --exclude addons/\*\*$",
+        r"^godot --headless --path {} --script (/\S+/analyze_scripts\.gd) -- --scripts /\S+/scripts\.json --at-error [a-z_,]+$",
         regex::escape(root)
     ))
     .unwrap();
@@ -323,16 +323,42 @@ fn run_fails_on_diagnostics_and_keeps_the_exit_status() {
     for (extra, status, expected) in [
         ("echo 'WARNING: unused variable'", 0, 1),
         ("echo '  SCRIPT ERROR: Parse Error'", 0, 1),
+        // After unfinished output, the location line tells Godot's own label from a script's text.
+        (
+            "printf '.ERROR: boom\\n   at: push_error (core/a.cpp:1)\\n'",
+            0,
+            1,
+        ),
+        (
+            "printf '.WARNING: odd\\n     at: push_warning (core/a.cpp:1)\\n'",
+            0,
+            1,
+        ),
+        // A message with newlines puts lines of its own before the location.
+        (
+            "printf '.ERROR: boom\\nsecond\\n   at: push_error (core/a.cpp:1)\\n'",
+            0,
+            1,
+        ),
+        (
+            "printf '.WARNING: odd\\n\\n     at: push_warning (core/a.cpp:1)\\n'",
+            0,
+            1,
+        ),
+        ("printf 'saw ERROR: 3 times\\ndone\\n'", 0, 0),
+        ("printf 'saw ERROR: 3 times\\nat: noon\\n'", 0, 0),
+        ("printf 'at: _init (res://a.gd:3)\\n'", 0, 0),
         ("echo 'Godot Engine v4.7.1'", 0, 0),
         ("echo bye", 3, 3),
     ] {
         shim.godot(status, extra);
         let run = shim.run(&["run", "--", "--headless", "--version"]);
         assert_eq!(run.status, expected, "{extra}: {run:?}");
-        assert!(run.stdout.ends_with(&format!(
-            "{}\n",
-            extra.trim_start_matches("echo ").trim_matches('\'')
-        )));
+        let printed = extra
+            .trim_start_matches("echo ")
+            .trim_start_matches("printf ");
+        let printed = printed.trim_matches('\'').replace("\\n", "\n");
+        assert_eq!(run.stdout.trim_end(), printed.trim_end());
     }
     assert_eq!(shim.calls().last().unwrap(), "godot --headless --version");
 }
@@ -358,65 +384,6 @@ fn a_missing_godot_fails_the_step_with_127() {
             "== import\ngodot-guard: Godot 4 not found: set $GODOT or put godot on PATH\n"
         )
     );
-}
-
-/// The embedded analyzer script under a real headless Godot; set GG_REAL_GODOT to run it.
-#[test]
-fn the_analyzer_under_a_real_godot() {
-    if std::env::var_os("GG_REAL_GODOT").is_none() {
-        eprintln!("skipped: set GG_REAL_GODOT to run the analyzer under Godot");
-        return;
-    }
-    let repo = Repo::new(
-        &[
-            ("a.gd", CLEAN),
-            ("scripts/b.gd", CLEAN),
-            ("empty/notes.txt", ""),
-        ],
-        None,
-    );
-    let analyzer = repo.write(".analyzer/analyze_scripts.gd", godot_guard::gate::ANALYZER);
-    let analyze = |roots: &[&str]| {
-        let mut args = vec![
-            "run".to_owned(),
-            "--headless".into(),
-            "--path".into(),
-            repo.path("."),
-        ];
-        args.extend([
-            "--script".into(),
-            analyzer.to_string_lossy().into_owned(),
-            "--".into(),
-        ]);
-        args.extend(
-            roots
-                .iter()
-                .flat_map(|root| ["--root".to_owned(), root.to_string()]),
-        );
-        repo.run(&args.iter().map(String::as_str).collect::<Vec<_>>())
-    };
-    let cases = [
-        (
-            &["res://a.gd"][..],
-            0,
-            "Analyzed 1 scripts, 0 failed to load.",
-        ),
-        (
-            &["res://missing", "res://a.gd"],
-            1,
-            "ANALYZER: root res://missing does not exist",
-        ),
-        (
-            &["res://empty"],
-            1,
-            "ANALYZER: no scripts under res://empty",
-        ),
-    ];
-    for (roots, status, message) in cases {
-        let run = analyze(roots);
-        assert_eq!(run.status, status, "{run:?}");
-        assert!(run.stdout.contains(message), "{run:?}");
-    }
 }
 
 /// A command that needs `$XDG_DATA_HOME` to be a directory and logs it.

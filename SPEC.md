@@ -196,8 +196,10 @@ Run from anywhere inside the repo; the root is the nearest directory holding
   used.
 - `godot-guard run -- ARGS...`: run Godot (resolved as below) with ARGS,
   stream output, and fail when Godot exits non-zero or prints a line
-  containing `SCRIPT ERROR:` or starting with `ERROR:` or `WARNING:`. This is
-  hexstead's `tools/check_godot_output.py`.
+  containing `SCRIPT ERROR:` or starting with `ERROR:` or `WARNING:`, or one of
+  those labels after other text on its line when Godot's
+  `at: FUNCTION (FILE:LINE)` line comes later, after the rest of the message.
+  This is hexstead's `tools/check_godot_output.py`, but for the last case.
 - `godot-guard gate [--fast] [--staged | FILE...] [--jobs N|auto]`:
   - `--fast` (pre-commit): `gdformat --check`, `gdlint`, and `check` on the
     selected files only. `--staged` selects the scanned `.gd` files added,
@@ -268,9 +270,12 @@ Run from anywhere inside the repo; the root is the nearest directory holding
     `tools/lint_gdscript.gd` does. Ship that script as package data and
     run it without writing into the repository; verify how Godot 4.7.1
     accepts a script outside `res://` (an absolute `--script` path, or a copy
-    under `.godot/`, which git ignores). Pass the scanned roots to it. A root
-    may be a directory or a `.gd` file; a root that does not exist, or roots
-    that yield no scripts in total, fail the step.
+    under `.godot/`, which git ignores). Pass it a file listing the scripts
+    `check` scans, made as the step starts; an empty list fails the step.
+    With `analyzer-config` at error, also pass the required warnings that
+    `relaxed-warnings` does not name. The step fails for each whose effective
+    level in Godot is below error, and for a directory rule that ignores the
+    warnings of a listed script.
 - `godot-guard init`: scaffold a repo: `.godot-guard.yml` (defaults with the
   detected test script if `tests/run_tests.gd` exists), the two hooks, the
   CI workflow, and a `tools/requirements-lint.txt` line. Never overwrite an
@@ -293,36 +298,9 @@ Godot resolution: `$GODOT`, then `godot`, `godot4` on PATH, then
 `gdformat`/`gdlint` next to the running interpreter (`sys.executable`'s
 directory), then PATH.
 
-## Templates (package data, written by `init`)
+## Templates
 
-`.githooks/pre-commit`:
-
-```sh
-#!/bin/sh
-# Installed by godot-guard init. Enable once per clone: git config core.hooksPath .githooks
-set -eu
-guard=.venv/bin/godot-guard
-[ -x "$guard" ] || guard=godot-guard
-# host-check refuses nested calls, so a hook already inside its job runs directly.
-if [ "${HOST_CHECK_ACTIVE:-}" != 1 ] && command -v host-check >/dev/null 2>&1; then
-  exec host-check "$guard" gate --fast --staged
-fi
-exec "$guard" gate --fast --staged
-```
-
-host-check sets `HOST_CHECK_ACTIVE=1` for its job and refuses to nest, so a
-commit or push that already runs inside a host-check job calls the guard
-directly. `.githooks/pre-push`: the same with `gate` (full). `init` runs
-`git config core.hooksPath .githooks` and says so.
-
-`.github/workflows/quality.yml`: checkout, setup-python 3.12,
-`pip install -r tools/requirements-lint.txt`,
-`chickensoft-games/setup-godot` v2 with the version read from
-`project.godot`'s `config/features` (fallback 4.7.1), `godot-guard gate`.
-All remote action refs in the generated workflow use full commit SHAs with
-version comments. Enable Dependabot in the consuming repository to update them.
-Match hexstead's current workflow (timeouts, `use-dotnet: false`,
-`include-templates: false`).
+The files `init` writes: [TEMPLATES.md](TEMPLATES.md).
 
 ## Tests (`tests/`, `python3 -m unittest`)
 

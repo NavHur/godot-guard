@@ -176,6 +176,10 @@ pub fn apply(config: &mut Config, data: Option<Value>) -> Result<()> {
             .iter()
             .map(|p| scanned_path(p))
             .collect::<Result<_>>()?;
+        expect(!config.paths.is_empty(), || {
+            "paths must name at least one directory or script; omit it to scan the whole project"
+                .into()
+        })?;
     }
     let exclude = match given(&data, "exclude") {
         Some(exclude) => Some(

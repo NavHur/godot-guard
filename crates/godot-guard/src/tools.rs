@@ -7,8 +7,10 @@
 
 use std::collections::HashSet;
 use std::env;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
+use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
@@ -63,6 +65,32 @@ pub fn is_diagnostic(line: &str) -> bool {
     line.contains("SCRIPT ERROR:") || line.starts_with("ERROR:") || line.starts_with("WARNING:")
 }
 
+/// Whether `line` is where Godot says a diagnostic came from: `at: FUNCTION (FILE:LINE)`.
+fn is_location(line: &str) -> bool {
+    line.trim_start()
+        .strip_prefix("at: ")
+        .and_then(|rest| rest.trim_end().strip_suffix(')'))
+        .and_then(|rest| rest.rsplit_once(':'))
+        .is_some_and(|(place, number)| place.contains(" (") && number.parse::<u32>().is_ok())
+}
+
+/// Whether Godot's output, fed line by line, holds a diagnostic.
+#[derive(Default)]
+struct Diagnostics {
+    found: bool,
+    /// Some line so far had a diagnostic's label in it.
+    labeled: bool,
+}
+
+impl Diagnostics {
+    /// After unfinished output, a label can be script text. Godot prints a location after the
+    /// entire diagnostic, which can span several lines.
+    fn feed(&mut self, line: &str) {
+        self.found |= is_diagnostic(line) || (self.labeled && is_location(line));
+        self.labeled |= line.contains("ERROR:") || line.contains("WARNING:");
+    }
+}
+
 /// Write to stdout and flush, as `print(..., flush=True)` does. A closed pipe drops the text, as it ends a
 /// shell pipeline; any other write error is a crash, where 0.4.0's `print` raises.
 pub fn write_stdout(text: &str) -> Result<()> {
@@ -110,7 +138,7 @@ impl Drop for Scratch {
 pub fn remove_scratch() {
     for directory in scratch().iter() {
         // The stop exits next; a directory it cannot remove is left to the system's temp cleaning.
-        let _ = std::fs::remove_dir_all(directory);
+        let _ = fs::remove_dir_all(directory);
     }
 }
 
@@ -377,7 +405,7 @@ pub fn run_godot(
     env: &Env,
     echo: Option<Echo>,
 ) -> Result<i32> {
-    let mut diagnostics = false;
+    let mut diagnostics = Diagnostics::default();
     let mut written = Ok(());
     let mut terminal = |text: &str| {
         if written.is_ok() {
@@ -389,7 +417,7 @@ pub fn run_godot(
         None => &mut terminal,
     };
     let mut watch = |line: &str| {
-        diagnostics |= is_diagnostic(line);
+        diagnostics.feed(line);
         echo(line);
     };
     let mut command = vec![godot()?.into_os_string()];
@@ -400,7 +428,7 @@ pub fn run_godot(
     Ok(if status != 0 {
         status
     } else {
-        i32::from(diagnostics)
+        i32::from(diagnostics.found)
     })
 }
 
@@ -413,9 +441,63 @@ pub fn read_lines(reader: impl Read) -> Vec<String> {
     lines
 }
 
+/// The top of the working tree when git gave this process, a hook, only its `GIT_DIR`, as it does in a
+/// linked worktree: git would then take the current directory for the top. None leaves git to find it.
+fn hook_work_tree(root: &Path) -> Result<Option<PathBuf>> {
+    if env::var_os("GIT_DIR").is_none() || env::var_os("GIT_WORK_TREE").is_some() {
+        return Ok(None);
+    }
+    let ours = rev_parse(root, "--absolute-git-dir", Discovery::Inherited)?;
+    let found = match rev_parse(root, "--absolute-git-dir", Discovery::FromRoot) {
+        Ok(found) => found,
+        // No `.git` at or above the root: GIT_DIR keeps an external repository, and git's top is meant.
+        Err(_) if !root.ancestors().any(|above| above.join(".git").exists()) => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    // A GIT_DIR other than the root's own names another repository, whose top cannot be found here.
+    if ours != found {
+        return Ok(None);
+    }
+    rev_parse(root, "--show-toplevel", Discovery::FromRoot).map(Some)
+}
+
+/// Where git takes its directory from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Discovery {
+    Inherited,
+    FromRoot,
+}
+
+/// The path `git rev-parse FLAG` prints in `root`.
+fn rev_parse(root: &Path, flag: &str, discovery: Discovery) -> Result<PathBuf> {
+    let mut command = Command::new("git");
+    command.args(["rev-parse", flag]).current_dir(root);
+    if discovery == Discovery::FromRoot {
+        command.env_remove("GIT_DIR");
+    }
+    let output = command.output().map_err(|e| Failure::crash("git", e))?;
+    if !output.status.success() {
+        return Err(git_failed(&["rev-parse", flag], &output.stderr));
+    }
+    let path = OsStr::from_bytes(output.stdout.strip_suffix(b"\n").unwrap_or(&output.stdout));
+    fs::canonicalize(path).map_err(|e| Failure::crash("git", e))
+}
+
+fn git_failed(args: &[&str], stderr: &[u8]) -> Failure {
+    Failure::Crash(format!(
+        "git {} failed: {}",
+        args.join(" "),
+        String::from_utf8_lossy(stderr).trim_end()
+    ))
+}
+
 /// git's stdout; a failed git is a crash, as 0.4.0's `check=True` is.
 pub(crate) fn git(config: &Config, args: &[&str], stdin: Option<&str>) -> Result<String> {
-    let mut child = Command::new("git")
+    let mut command = Command::new("git");
+    if let Some(top) = hook_work_tree(&config.root)? {
+        command.env("GIT_WORK_TREE", top);
+    }
+    let mut child = command
         .args(args)
         .current_dir(&config.root)
         .stdin(if stdin.is_some() {
@@ -436,12 +518,7 @@ pub(crate) fn git(config: &Config, args: &[&str], stdin: Option<&str>) -> Result
         .wait_with_output()
         .map_err(|e| Failure::crash("git", e))?;
     if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(Failure::Crash(format!(
-            "git {} failed: {}",
-            args.join(" "),
-            stderr.trim_end()
-        )));
+        return Err(git_failed(args, &output.stderr));
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }

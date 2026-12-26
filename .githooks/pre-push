@@ -33,9 +33,9 @@ select_tests() {
   fi
   python_changed=$(git diff --name-only "$base" "$head" -- '*.py' pyproject.toml src/ .githooks/ \
     .github/workflows/ci.yml .github/workflows/auto-release.yml .github/workflows/release.yml)
-  # The Rust binary embeds the analyzer and both generated hooks.
+  # The Rust binary embeds both generated hooks.
   rust_changed=$(git diff --name-only "$base" "$head" -- crates/ 'Cargo.*' clippy.toml rust-toolchain.toml \
-    src/godot_guard/data/analyze_scripts.gd src/godot_guard/templates/pre-commit src/godot_guard/templates/pre-push)
+    src/godot_guard/templates/pre-commit src/godot_guard/templates/pre-push)
   [ -z "$python_changed" ] || python_tests=true
   [ -z "$rust_changed" ] || rust_tests=true
 }

@@ -4,25 +4,24 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::analyzer_config::required_warnings;
+use crate::catalogue::Rule;
 use crate::check::{self, Request};
-use crate::config::{Config, TestScript};
+use crate::config::{Config, Level, TestScript};
 use crate::error::{Failure, Result};
 use crate::jobs::worker_count;
 use crate::schedule::{Out, Phase, Step, run_steps};
 use crate::scripts::Scripts;
-use crate::selection::{Extent, Scope};
+use crate::selection::{self, Extent, Scope, Selection};
 use crate::sources::Sources;
 use crate::toolkit;
 use crate::tools::{self, Echo, Env, Scratch, run_godot, run_process};
 
-pub const ANALYZER: &str = include_str!("../../../src/godot_guard/data/analyze_scripts.gd");
+pub const ANALYZER: &str = include_str!("../templates/analyze_scripts.gd");
 
-pub fn res_path(path: &str) -> String {
-    if path == "." {
-        "res://".into()
-    } else {
-        format!("res://{path}")
-    }
+/// The analyzer's list of scripts, written beside its script when the step runs.
+fn script_list(analyzer: &Path) -> PathBuf {
+    analyzer.with_file_name("scripts.json")
 }
 
 /// Godot steps in order up to the tests, as (name, args after --headless --path ROOT); smoke follows the
@@ -38,12 +37,11 @@ pub fn godot_steps(config: &Config, analyzer: &Path) -> Vec<(String, Vec<String>
             "--script".into(),
             analyzer.to_string_lossy().into_owned(),
             "--".into(),
+            "--scripts".into(),
+            script_list(analyzer).to_string_lossy().into_owned(),
         ];
-        for path in &config.paths {
-            args.extend(["--root".into(), res_path(path)]);
-        }
-        for pattern in &config.exclude {
-            args.extend(["--exclude".into(), pattern.text.clone()]);
+        if config.level(Rule::ANALYZER_CONFIG) == Level::Error {
+            args.extend(["--at-error".into(), required_warnings(config).join(",")]);
         }
         steps.push(("analyzer".into(), args));
     }
@@ -134,7 +132,10 @@ fn full_steps<'a>(plan: &'a Plan<'a>) -> Vec<Step<'a>> {
         steps.push(shell_step(plan, command, Phase::Prepare));
     }
     for (name, args) in godot_steps(plan.config, plan.analyzer) {
-        steps.push(godot_step(plan, name, args));
+        steps.push(match name.as_str() {
+            "analyzer" => analyzer_step(plan, args),
+            _ => godot_step(plan, name, args),
+        });
     }
     for command in &gate.test_commands {
         steps.push(shell_step(plan, command, Phase::Test));
@@ -152,6 +153,22 @@ fn shell_step<'a>(plan: &'a Plan<'a>, command: &'a str, phase: Phase) -> Step<'a
         run_process(&argv, Some(&plan.config.root), env, echo)
     };
     Step::new(command, phase, Box::new(shell))
+}
+
+/// The analyzer over the scripts `check` scans, listed as the step runs so that it covers the ones an
+/// earlier step wrote.
+fn analyzer_step<'a>(plan: &'a Plan<'a>, args: Vec<String>) -> Step<'a> {
+    let step = godot_step(plan, "analyzer".into(), args);
+    let run = step.action;
+    let action = move |echo: Option<Echo>, env: &Env| {
+        let list = script_list(plan.analyzer);
+        let scripts = selection::resolve(plan.config, Selection::Files(&[]))?.scripts;
+        let json =
+            serde_json::to_string(&scripts).map_err(|e| Failure::crash(list.display(), e))?;
+        fs::write(&list, json).map_err(|e| Failure::crash(list.display(), e))?;
+        run(echo, env)
+    };
+    Step::new(step.name, step.phase, Box::new(action))
 }
 
 /// Godot with `--headless --path ROOT` and `args`; the import alone is its own phase.
