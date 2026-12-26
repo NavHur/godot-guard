@@ -39,6 +39,25 @@ class ReleaseWorkflowTest(unittest.TestCase):
         self.assertEqual(release["concurrency"]["group"], "release-" + tag)
         self.assertEqual(release["jobs"]["publish"]["env"]["TAG"], tag)
 
+    def test_linux_builds_refuse_a_binary_that_needs_a_newer_glibc(self):
+        steps = yaml.safe_load(RELEASE.read_text())["jobs"]["build"]["steps"]
+        check = next(step["run"] for step in steps if step.get("name") == "Check that the binary runs on glibc 2.31")
+        cases = {"GLIBC_2.4 GLIBC_2.31": 0, "GLIBC_2.4 GLIBC_2.9": 0, "GLIBC_2.31 GLIBC_2.39": 1, "": 1}
+        for symbols, status in cases.items():
+            with self.subTest(symbols=symbols), tempfile.TemporaryDirectory() as directory:
+                objdump = Path(directory) / "objdump"
+                objdump.write_text(f"#!/bin/sh\nprintf '%s\\n' {symbols}\n")
+                objdump.chmod(0o755)
+                path = f"{directory}{os.pathsep}{os.environ['PATH']}"
+                result = subprocess.run(
+                    ["bash", "-e", "-o", "pipefail", "-c", check],
+                    check=False,
+                    env={**os.environ, "PATH": path, "BINARY": "godot-guard"},
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+
 
 class ReleaseTagTest(unittest.TestCase):
     def setUp(self):
