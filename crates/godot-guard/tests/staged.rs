@@ -314,9 +314,9 @@ fn baseline_only_commit_checks_forbidden_debt_in_the_index() {
     assert_eq!(run.stdout, "godot-guard gate: no GDScript files selected\n");
 }
 
-/// A commit of a badly formatted script from a linked worktree whose project is in `game/`, through a
-/// pre-commit hook that changes into it: whether git made the commit, and what it printed.
-fn commit_through_a_hook(config: &str) -> (bool, String) {
+/// Commit a badly formatted script through a linked worktree hook that changes into game/.
+/// A ceiling blocks Git discovery above the project.
+fn commit_through_a_hook(config: &str, ceiling: bool) -> (bool, String) {
     let repo = common::Repo::new(&[], None);
     let main = repo.root.join("main");
     let linked = repo.root.join("linked");
@@ -327,19 +327,28 @@ fn commit_through_a_hook(config: &str) -> (bool, String) {
         "main/.git/hooks/pre-commit",
         &format!("#!/bin/sh\ncd game\nexec '{guard}' gate --fast --staged\n"),
     );
-    fs::set_permissions(hook, fs::Permissions::from_mode(0o755)).unwrap();
+    // A global `core.hooksPath` would otherwise run the developer's hooks instead of this one.
+    let hooks = hook.parent().unwrap().to_str().unwrap();
+    git(&main, &["config", "core.hooksPath", hooks]);
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
     let commit = ["commit", "-q", "--no-verify", "--allow-empty", "-m", "base"];
     git(&main, &commit);
     git(&main, &["worktree", "add", "-q", "../linked"]);
     repo.write("linked/game/.godot-guard.yml", config);
     repo.write("linked/game/scripts/bad.gd", "extends Node\nvar a=1\n");
     git(&linked, &["add", "."]);
-    let output = Command::new("git")
+    let mut command = Command::new("git");
+    command
         .args(["-c", "user.name=t", "-c", "user.email=t@t.invalid"])
         .args(["commit", "-m", "bad"])
-        .current_dir(&linked)
-        .output()
-        .unwrap();
+        .current_dir(&linked);
+    if ceiling {
+        command.env(
+            "GIT_CEILING_DIRECTORIES",
+            fs::canonicalize(&linked).unwrap(),
+        );
+    }
+    let output = command.output().unwrap();
     let printed = String::from_utf8_lossy(&output.stderr).into_owned();
     (output.status.success(), printed)
 }
@@ -347,11 +356,49 @@ fn commit_through_a_hook(config: &str) -> (bool, String) {
 #[test]
 fn a_hook_in_a_linked_worktree_checks_a_project_below_the_top() {
     for config in ["paths: [scripts]\n", "paths: [.]\n"] {
-        let (committed, printed) = commit_through_a_hook(config);
+        let (committed, printed) = commit_through_a_hook(config, false);
         assert!(!committed, "{printed}");
         assert!(
             printed.contains("would reformat scripts/bad.gd"),
             "{printed}"
         );
     }
+}
+
+#[test]
+fn a_hook_that_cannot_find_the_worktree_top_fails_with_the_reason() {
+    let (committed, printed) = commit_through_a_hook("paths: [scripts]\n", true);
+    assert!(!committed, "{printed}");
+    assert!(
+        printed.contains("git rev-parse --absolute-git-dir failed: fatal: not a git repository"),
+        "{printed}"
+    );
+}
+
+/// A `GIT_DIR` kept apart from a project that is in no repository: git takes the project as the top.
+#[test]
+fn staged_scripts_come_from_an_external_git_dir() {
+    let shim = Shim::new();
+    let store = common::Repo::new(&[], None);
+    git(&store.root, &["init", "-q"]);
+    let git_dir = store.path(".git");
+    shim.repo.write("scripts/bad.gd", "extends Node\nvar a=1\n");
+    let work_tree = format!("--work-tree={}", shim.repo.root.display());
+    let add = [
+        &format!("--git-dir={git_dir}"),
+        &work_tree,
+        "add",
+        "scripts",
+    ];
+    git(&shim.repo.root, &add);
+    let run = shim.repo.run_in(
+        &shim.repo.root,
+        &["gate", "--fast", "--staged"],
+        &[("GIT_DIR", &git_dir)],
+    );
+    assert_eq!(run.status, 1, "{run:?}");
+    assert!(
+        run.stderr.contains("would reformat scripts/bad.gd"),
+        "{run:?}"
+    );
 }

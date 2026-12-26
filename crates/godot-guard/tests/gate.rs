@@ -324,9 +324,30 @@ fn run_fails_on_diagnostics_and_keeps_the_exit_status() {
         ("echo 'WARNING: unused variable'", 0, 1),
         ("echo '  SCRIPT ERROR: Parse Error'", 0, 1),
         // After unfinished output, the location line tells Godot's own label from a script's text.
-        ("printf '.ERROR: boom\\n   at: push_error\\n'", 0, 1),
-        ("printf '.WARNING: odd\\n     at: push_warning\\n'", 0, 1),
+        (
+            "printf '.ERROR: boom\\n   at: push_error (core/a.cpp:1)\\n'",
+            0,
+            1,
+        ),
+        (
+            "printf '.WARNING: odd\\n     at: push_warning (core/a.cpp:1)\\n'",
+            0,
+            1,
+        ),
+        // A message with newlines puts lines of its own before the location.
+        (
+            "printf '.ERROR: boom\\nsecond\\n   at: push_error (core/a.cpp:1)\\n'",
+            0,
+            1,
+        ),
+        (
+            "printf '.WARNING: odd\\n\\n     at: push_warning (core/a.cpp:1)\\n'",
+            0,
+            1,
+        ),
         ("printf 'saw ERROR: 3 times\\ndone\\n'", 0, 0),
+        ("printf 'saw ERROR: 3 times\\nat: noon\\n'", 0, 0),
+        ("printf 'at: _init (res://a.gd:3)\\n'", 0, 0),
         ("echo 'Godot Engine v4.7.1'", 0, 0),
         ("echo bye", 3, 3),
     ] {

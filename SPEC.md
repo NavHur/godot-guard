@@ -197,7 +197,8 @@ Run from anywhere inside the repo; the root is the nearest directory holding
 - `godot-guard run -- ARGS...`: run Godot (resolved as below) with ARGS,
   stream output, and fail when Godot exits non-zero or prints a line
   containing `SCRIPT ERROR:` or starting with `ERROR:` or `WARNING:`, or one of
-  those labels after other text on its line when Godot's `at:` line follows.
+  those labels after other text on its line when Godot's
+  `at: FUNCTION (FILE:LINE)` line comes later, after the rest of the message.
   This is hexstead's `tools/check_godot_output.py`, but for the last case.
 - `godot-guard gate [--fast] [--staged | FILE...] [--jobs N|auto]`:
   - `--fast` (pre-commit): `gdformat --check`, `gdlint`, and `check` on the
