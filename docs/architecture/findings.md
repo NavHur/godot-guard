@@ -4,23 +4,29 @@ Reviewed 2026-12-26 on main at `b5007a5d78a70e046914240cdbc8216c31812bb5`.
 
 ## New on 2026-12-26
 
-- **Preserve the repository name when exporting a Snapshot (Strong).**
+- **Preserve the repository name when exporting a Snapshot (Strong, open).**
   I staged one clean script and ran `godot-guard gate --fast --staged` with
-  the CLI built from this commit. It passed in `game`. Renaming the same
-  directory to `game ` (one trailing space) made the gate exit 1 with
-  “No such file or directory” for `game`. Renaming it back restored the pass.
-  In `crates/godot-guard/src/sources.rs`, `export` trims all whitespace
-  from Git’s top-level path. The path reader in `tools.rs` already removes
-  only Git’s final newline. Share that decoding while keeping the hook’s
-  working tree selection. Repeat the rename test in `tests/staged.rs`.
-- **Place a lambda’s closing comma and comments together (Worth exploring).**
-  In `crates/gdformat/src/lambda_end.rs`, a final `match` puts the comma
-  on a line of its own. Then `expression/lists.rs` can remove that comma,
-  move comments and put it back. Have the lambda formatter report where the
-  body ends and place the comma and comments once using the next entry’s
-  indentation. Check a nested `match` with comments on both sides of the
-  comma in `tests/format_lambdas.rs`. Verify that a second pass changes
-  nothing and Godot loads the result. No new formatting failure was observed.
+  the CLI built from `b5007a5d78a70e046914240cdbc8216c31812bb5`. It passed
+  in `game`. Renaming the same directory to `game ` (one trailing space) made
+  the gate exit 1 with “No such file or directory” for `game`. Renaming it back
+  restored the pass. In `crates/godot-guard/src/sources.rs`, `export` trims all
+  whitespace from Git’s top-level path. The path reader in
+  `crates/godot-guard/src/tools.rs` already removes only Git’s final newline.
+  Share that decoding while keeping the hook’s working tree selection. Repeat
+  the rename test in `crates/godot-guard/tests/staged.rs`.
+- **Place a lambda’s closing comma and comments together (Worth exploring,
+  open).** In `crates/gdformat/src/lambda_end.rs`, a final `match` puts the
+  comma on a line of its own. Then `crates/gdformat/src/expression/lists.rs`
+  can remove that comma, move comments and put it back. Have the lambda
+  formatter report where the body ends, then place the comma and comments
+  once. The comma stays at the enclosing statement’s indentation, because
+  Godot rejects it at the next entry’s deeper indentation. The next entry’s
+  source indentation only decides which comments stay in the body and which
+  go above the entry. The existing cases in
+  `crates/godot-guard/tests/format_lambdas.rs` must keep passing, with
+  `GG_REAL_GODOT` set so that Godot loads the results. They already cover a
+  `match` with comments on both sides of the comma and a second format pass.
+  No new formatting failure was observed.
 
 ## Previous review
 
