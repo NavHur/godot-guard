@@ -91,7 +91,23 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Attach the binaries to the release
+      - name: Checksum the binaries
+        working-directory: dist
+        # Every matrix target is named, so a missing archive stops the job before it touches the release.
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --generate-notes
-          gh release upload "$TAG" dist/*.tar.gz --clobber
+          sha256sum -- \
+            godot-guard-x86_64-unknown-linux-gnu.tar.gz \
+            godot-guard-aarch64-unknown-linux-gnu.tar.gz \
+            godot-guard-aarch64-apple-darwin.tar.gz > SHA256SUMS
+      # The release stays a draft, which only maintainers see, until every file is attached. A rerun finds the draft.
+      - name: Attach the binaries to a draft release and publish it
+        shell: bash
+        run: |
+          # The list includes drafts. Drafts can share a tag, so only a successful lookup with no match creates one.
+          found=$(gh api --paginate "repos/$GH_REPO/releases" |
+            jq --raw-output --arg tag "$TAG" '.[] | select(.tag_name == $tag) | .id')
+          if [ -z "$found" ]; then
+            gh release create "$TAG" --draft --title "$TAG" --generate-notes
+          fi
+          gh release upload "$TAG" dist/*.tar.gz dist/SHA256SUMS --clobber
+          gh release edit "$TAG" --draft=false

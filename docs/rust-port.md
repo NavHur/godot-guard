@@ -196,7 +196,10 @@ tested commit.
 The `Release` workflow builds `godot-guard` for `x86_64-unknown-linux-gnu`,
 `aarch64-unknown-linux-gnu`, and `aarch64-apple-darwin`, and attaches
 `godot-guard-<target>.tar.gz`, holding the single binary (gdformat and gdlint
-run inside it), to the tag's GitHub release.
+run inside it), to the tag's GitHub release with a `SHA256SUMS` file. The
+release is a draft until all of them are attached; rerunning a failed publish
+job finishes the draft. To check a download, run
+`sha256sum --check --ignore-missing SHA256SUMS` beside both files.
 
 ## Working rules
 
