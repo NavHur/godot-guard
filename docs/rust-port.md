@@ -121,6 +121,20 @@ Allowed deviations:
 - `check` reports an `Unexpected dedent` at the line that dedents. gdtoolkit's
   error has no line, which 0.4.0 reads as line 1. The text is unchanged.
 - An enum value too long for its line folds. gdtoolkit crashes on it.
+- gdformat writes a script to a temporary file in a private directory beside it
+  and renames that over the script, so a failed write leaves the old text and is
+  not counted or named as reformatted. The directory is `.gdformat-*`, has mode
+  0700 and no ACL, and is removed afterwards; a kill can leave it behind. A
+  removal that fails is reported on stderr and changes no count or exit status.
+  gdtoolkit writes in place, which cuts the script off when the disk fills up,
+  and still says `reformatted`. The rename needs a writable directory and splits
+  a hard link; a symbolic link stays one. The new file gets the script's owner,
+  group and mode. A user who may not give it that owner and group gets an error,
+  and the script is left as it was. On Linux (POSIX ACL) and macOS it also gets
+  the script's access ACL, or none if the script has none, whatever the
+  directory would have it inherit. A failure to do that is an error too, and the
+  script is left as it was. Other extended attributes and other kinds of ACL,
+  such as NFSv4 on Linux, are not copied, so they are lost.
 - The comment safety check needs a separate match in the output for each
   comment, standalone `gdformat` with `safety_checks: true` included.
   gdtoolkit lets one output comment stand for any number that it contains.

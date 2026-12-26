@@ -4,6 +4,7 @@
 //! `gdscript` parses; `node` adds the fake trees gdtoolkit builds while formatting. The Python behavior the
 //! output depends on (string semantics, text-mode reading, the YAML loader) is in `pycompat`.
 
+mod access_acl;
 mod annotation;
 mod args;
 mod block;
@@ -26,6 +27,7 @@ mod node;
 mod parse;
 mod property;
 mod quotes;
+mod replace_file;
 mod safety_checks;
 mod statement_utils;
 mod summary;

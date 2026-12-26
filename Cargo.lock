@@ -122,10 +122,12 @@ name = "gdformat"
 version = "0.8.0"
 dependencies = [
  "gdscript",
+ "libc",
  "pycompat",
  "rayon",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
