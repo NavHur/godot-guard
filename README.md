@@ -56,7 +56,7 @@ godot-guard check --json [FILE...]  # the same verdict as one JSON object, for t
 godot-guard baseline [--init [--force]]
 godot-guard format [FILE...]        # gdformat in write mode
 godot-guard lint [-v] [FILE...]     # gdlint, as the gate runs it; -v logs its config
-godot-guard run -- ARGS...          # Godot; fails on ERROR:, WARNING:, SCRIPT ERROR: lines
+godot-guard run -- ARGS...          # Godot; fails when it reports an error or a warning
 godot-guard gate [--fast] [--staged | FILE...] [--jobs N|auto]
 godot-guard complexity --json FILE...  # every function's scores, for pedro-best-practices
 ```

@@ -64,6 +64,24 @@ pub fn is_diagnostic(line: &str) -> bool {
     line.contains("SCRIPT ERROR:") || line.starts_with("ERROR:") || line.starts_with("WARNING:")
 }
 
+/// Whether Godot's output, fed line by line, holds a diagnostic.
+#[derive(Default)]
+struct Diagnostics {
+    found: bool,
+    /// The last line had a diagnostic's label after other text.
+    label_inside_line: bool,
+}
+
+impl Diagnostics {
+    /// Text printed without a newline ends up before the label. Only Godot follows a label with a line
+    /// saying where it is `at:`, so a script that prints the word itself is not a diagnostic.
+    fn feed(&mut self, line: &str) {
+        let located = self.label_inside_line && line.trim_start().starts_with("at: ");
+        self.found |= located || is_diagnostic(line);
+        self.label_inside_line = line.contains("ERROR:") || line.contains("WARNING:");
+    }
+}
+
 /// Write to stdout and flush, as `print(..., flush=True)` does. A closed pipe drops the text, as it ends a
 /// shell pipeline; any other write error is a crash, where 0.4.0's `print` raises.
 pub fn write_stdout(text: &str) -> Result<()> {
@@ -378,7 +396,7 @@ pub fn run_godot(
     env: &Env,
     echo: Option<Echo>,
 ) -> Result<i32> {
-    let mut diagnostics = false;
+    let mut diagnostics = Diagnostics::default();
     let mut written = Ok(());
     let mut terminal = |text: &str| {
         if written.is_ok() {
@@ -390,7 +408,7 @@ pub fn run_godot(
         None => &mut terminal,
     };
     let mut watch = |line: &str| {
-        diagnostics |= is_diagnostic(line);
+        diagnostics.feed(line);
         echo(line);
     };
     let mut command = vec![godot()?.into_os_string()];
@@ -401,7 +419,7 @@ pub fn run_godot(
     Ok(if status != 0 {
         status
     } else {
-        i32::from(diagnostics)
+        i32::from(diagnostics.found)
     })
 }
 

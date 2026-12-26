@@ -323,16 +323,21 @@ fn run_fails_on_diagnostics_and_keeps_the_exit_status() {
     for (extra, status, expected) in [
         ("echo 'WARNING: unused variable'", 0, 1),
         ("echo '  SCRIPT ERROR: Parse Error'", 0, 1),
+        // After unfinished output, the location line tells Godot's own label from a script's text.
+        ("printf '.ERROR: boom\\n   at: push_error\\n'", 0, 1),
+        ("printf '.WARNING: odd\\n     at: push_warning\\n'", 0, 1),
+        ("printf 'saw ERROR: 3 times\\ndone\\n'", 0, 0),
         ("echo 'Godot Engine v4.7.1'", 0, 0),
         ("echo bye", 3, 3),
     ] {
         shim.godot(status, extra);
         let run = shim.run(&["run", "--", "--headless", "--version"]);
         assert_eq!(run.status, expected, "{extra}: {run:?}");
-        assert!(run.stdout.ends_with(&format!(
-            "{}\n",
-            extra.trim_start_matches("echo ").trim_matches('\'')
-        )));
+        let printed = extra
+            .trim_start_matches("echo ")
+            .trim_start_matches("printf ");
+        let printed = printed.trim_matches('\'').replace("\\n", "\n");
+        assert_eq!(run.stdout.trim_end(), printed.trim_end());
     }
     assert_eq!(shim.calls().last().unwrap(), "godot --headless --version");
 }
