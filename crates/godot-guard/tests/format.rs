@@ -87,3 +87,19 @@ fn format_reads_is_not_only_as_whole_words() {
     assert_eq!(repo.run(&["format"]).status, 0);
     assert_eq!(script(&repo), source);
 }
+
+#[test]
+fn format_keeps_the_comments_around_a_folded_dictionary_value() {
+    let numbers = "11111111111111111111111111111111, 22222222222222222222222222222222, 33333333333333333333333333333333";
+    let source = format!("var q = {{\n\t# one\n\t\"a\": [{numbers}],\n\t# two\n\t\"b\": 1,\n}}\n");
+    let repo = repo(None);
+    repo.write("a.gd", &source);
+    assert_eq!(repo.run(&["format"]).status, 0);
+    let elements = numbers.replace(", ", ",\n\t\t");
+    assert_eq!(
+        script(&repo),
+        format!(
+            "var q = {{\n\t# one\n\t\"a\":\n\t[\n\t\t{elements}\n\t],\n\t# two\n\t\"b\": 1,\n}}\n"
+        )
+    );
+}

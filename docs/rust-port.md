@@ -99,6 +99,8 @@ Allowed deviations:
   raw strings. A `'''` string that holds a newline keeps its quotes.
 - The parser reads `x is notes` as a test for the type `notes`. gdtoolkit reads
   `x is not es`, and gdformat writes that.
+- A comment above a dictionary entry whose value folds stays above it, as in
+  gdtoolkit 4.8.0. 4.5.0 moves it into the value or repeats it there.
 - An enum value too long for its line folds. gdtoolkit crashes on it.
 - The comment safety check needs a separate match in the output for each
   comment, standalone `gdformat` with `safety_checks: true` included.

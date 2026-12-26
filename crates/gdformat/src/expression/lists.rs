@@ -81,12 +81,12 @@ pub(super) fn format_kv_pair_to_multiple_lines<'a>(
         format_standalone_expression(&expression.child(0), &key_expression_context, context);
     let value_expression_context = ExpressionContext::new(
         "",
-        -1,
+        value.line(),
         expression_context.suffix_string.clone(),
         expression_context.suffix_line,
     );
     key_lines.extend(format_standalone_expression(
-        &expression.child(1),
+        &value,
         &value_expression_context,
         context,
     ));
