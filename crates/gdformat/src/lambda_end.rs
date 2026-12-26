@@ -3,12 +3,12 @@
 
 use crate::context::Context;
 use crate::expression_to_str::expression_to_str;
-use crate::expression_utils::is_expression_forcing_multiple_lines;
+use crate::expression_utils::{is_expression_forcing_multiple_lines, remove_outer_parentheses};
 use crate::node::Ex;
 use crate::types::FormattedLines;
 
 /// The kinds of expression whose last child is written last, with no bracket after it.
-const OPEN_ENDED: [&str; 11] = [
+pub(crate) const OPEN_ENDED: [&str; 11] = [
     "expr",
     "c_dict_element",
     "eq_dict_element",
@@ -22,15 +22,22 @@ const OPEN_ENDED: [&str; 11] = [
     "func_arg_typed",
 ];
 
+/// The kinds whose last child the formatter writes without its outer parentheses.
+const DROPS_PARENTHESES: [&str; 3] = ["expr", "c_dict_element", "eq_dict_element"];
+
 /// The lambda that ends `expression`, if there is one with no bracket after it.
 fn lambda_at_end<'a>(expression: &Ex<'a>) -> Option<Ex<'a>> {
     if expression.is("lambda") {
         return Some(expression.clone());
     }
-    let open_ended = !expression.is_token() && OPEN_ENDED.contains(&expression.data());
-    open_ended
-        .then(|| lambda_at_end(&expression.child(-1)))
-        .flatten()
+    if expression.is_token() || !OPEN_ENDED.contains(&expression.data()) {
+        return None;
+    }
+    let last = expression.child(-1);
+    if DROPS_PARENTHESES.contains(&expression.data()) {
+        return lambda_at_end(&remove_outer_parentheses(&last));
+    }
+    lambda_at_end(&last)
 }
 
 /// The multi-line lambda that ends `expression`, formatted as `lines`, when a closing bracket on the next

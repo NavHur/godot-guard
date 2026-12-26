@@ -36,12 +36,19 @@ pub(crate) fn format_subscription_to_multiple_lines<'a>(
         format!("]{}", expression_context.suffix_string),
         expression_context.suffix_line,
     );
-    subscriptee_lines.extend(format_concrete(
-        &expression.child(1),
-        &subscript_expression_context,
-        context,
-    ));
+    let mut subscript_lines =
+        format_concrete(&expression.child(1), &subscript_expression_context, context);
+    if expression_contains_lambda(&expression.child(0)) {
+        keep_indentation(&mut subscript_lines[0].1, &last_text, context);
+    }
+    subscriptee_lines.extend(subscript_lines);
     subscriptee_lines
+}
+
+/// Start `line` with `last_text` as it was indented: in a lambda's body, the indentation is syntax.
+fn keep_indentation(line: &mut String, last_text: &str, context: &Context) {
+    let rewritten = context.indent_string.len() + string::strip(last_text).len();
+    line.replace_range(..rewritten, last_text);
 }
 
 pub(crate) fn collapse_getattr_tree_to_dot_chain<'a>(expression: &Ex<'a>) -> Ex<'a> {

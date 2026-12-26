@@ -158,6 +158,92 @@ foo(
 	)
 )"#,
     ),
+    (
+        "a parenthesized lambda in a nested call",
+        r#"
+foo(foo((func():
+	print(1)
+	print(2)
+)))"#,
+        r#"
+foo(
+	foo(
+		func():
+			print(1)
+			print(2),
+	)
+)"#,
+    ),
+    (
+        "parentheses around the lambda and the call holding it",
+        r#"
+foo((foo(((func():
+	print(1)
+	print(2)
+)))))"#,
+        r#"
+foo(
+	foo(
+		func():
+			print(1)
+			print(2),
+	)
+)"#,
+    ),
+    (
+        "a parenthesized lambda as a dictionary value",
+        r#"
+foo({"a": (func():
+	print(1)
+	print(2)
+)})"#,
+        r#"
+foo(
+	{
+		"a":
+		func():
+			print(1)
+			print(2),
+	}
+)"#,
+    ),
+    (
+        "a subscripted conditional",
+        r#"
+var q = [(1 if true else func():
+	print(1)
+	print(2)
+)[0]]"#,
+        r#"
+var q = [
+	(
+		1
+		if true
+		else func():
+			print(1)
+			print(2))[0]
+]"#,
+    ),
+    (
+        "a subscripted conditional ending in a match",
+        r#"
+var q = [(1 if true else func():
+	match 1:
+		1:
+			print(2)
+)[0]]"#,
+        r#"
+var q = [
+	(
+		1
+		if true
+		else func():
+			match 1:
+				1:
+					print(2)
+)[0]
+]"#,
+    ),
 ];
 
 /// `statements` in a function of a script. The second line of the multi-line string keeps its place.

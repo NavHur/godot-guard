@@ -2,7 +2,7 @@
 
 use super::{format_concrete, format_standalone_expression};
 use crate::context::{Context, ExpressionContext};
-use crate::expression_utils::{is_any_comma, is_trailing_comma};
+use crate::expression_utils::{is_any_comma, is_trailing_comma, remove_outer_parentheses};
 use crate::lambda_end::{push_after_lambda, unended_lambda};
 use crate::node::Ex;
 use crate::types::FormattedLines;
@@ -162,11 +162,17 @@ pub(super) fn format_contextless_comma_separated_list_to_multiple_lines<'a>(
         ));
     }
     if let Some(last) = elements.last().filter(|_| !trailing_comma_present) {
-        // `context` is the elements'; their closing bracket is one level out.
-        let bracket_indent = context.indent - context.single_indent;
-        if let Some(lambda) = unended_lambda(last, &formatted_lines, bracket_indent, context) {
-            push_after_lambda(&mut formatted_lines, &lambda, ",", context);
-        }
+        end_last_element(last, &mut formatted_lines, context);
     }
     formatted_lines
+}
+
+/// Add a comma where the closing bracket after `element` would not end its lambda.
+fn end_last_element<'a>(element: &Ex<'a>, lines: &mut FormattedLines, context: &Context<'a>) {
+    // `context` is the elements'; their closing bracket is one level out.
+    let bracket_indent = context.indent - context.single_indent;
+    let written = remove_outer_parentheses(element);
+    if let Some(lambda) = unended_lambda(&written, lines, bracket_indent, context) {
+        push_after_lambda(lines, &lambda, ",", context);
+    }
 }

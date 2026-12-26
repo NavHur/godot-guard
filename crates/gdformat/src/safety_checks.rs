@@ -6,6 +6,7 @@ use gdscript::{Node, Tree};
 use crate::comments::gather_comments;
 use crate::expression_to_str::expression_to_str;
 use crate::formatter::format_code;
+use crate::lambda_end::OPEN_ENDED;
 use crate::node::Ex;
 
 /// What `check_formatting_safety` found wrong, named as gdtoolkit's exceptions are.
@@ -241,7 +242,9 @@ fn is_tree_named(node: &Loose, name: &str) -> bool {
 fn ends_in_lambda(node: &Loose) -> bool {
     match node {
         Loose::Tree { data: "lambda", .. } => true,
-        Loose::Tree { children, .. } => children.last().is_some_and(ends_in_lambda),
+        Loose::Tree { data, children } if OPEN_ENDED.contains(data) => {
+            children.last().is_some_and(ends_in_lambda)
+        }
         _ => false,
     }
 }

@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use gdformat::{ParsedCode, SafetyError, SafetyViolation, check_formatting_safety};
+use gdformat::{ParsedCode, SafetyError, SafetyViolation, check_formatting_safety, parse_code};
 use gdscript::oracle::{Dump, read_line};
 
 fn fixtures() -> HashMap<String, (String, ParsedCode)> {
@@ -71,4 +71,30 @@ fn a_dropped_comment_is_a_violation() {
             missing_comment: "# note".to_owned()
         })
     );
+}
+
+/// The formatter adds a comma after a lambda only where no bracket has closed it.
+#[test]
+fn a_comma_after_a_closed_call_or_array_holding_a_lambda_is_a_violation() {
+    for closed in ["foo(func(): pass)", "[func(): pass]", "{1: [func(): pass]}"] {
+        let given = format!("var a = [{closed}]\n");
+        let formatted = format!("var a = [{closed},]\n");
+        let result = check_formatting_safety(
+            &given,
+            &formatted,
+            100,
+            &parse_code(&given).unwrap(),
+            None,
+            parse_code,
+        );
+        assert!(
+            matches!(
+                result,
+                Err(SafetyError::Violation(
+                    SafetyViolation::TreeInvariantViolation
+                ))
+            ),
+            "{closed}: {result:?}"
+        );
+    }
 }
