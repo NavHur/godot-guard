@@ -78,3 +78,40 @@ fn format_requotes_a_unique_node_path() {
     assert_eq!(ran.status, 0, "{}", ran.stderr);
     assert_eq!(script(&repo), "var a = %\"q\"\nvar b = $%\"q\"\n");
 }
+
+#[test]
+fn format_reads_is_not_only_as_whole_words() {
+    let source = "func f(x):\n\treturn x is notes or x is not_a.b or x is not Node\n";
+    let repo = repo(None);
+    repo.write("a.gd", source);
+    assert_eq!(repo.run(&["format"]).status, 0);
+    assert_eq!(script(&repo), source);
+}
+
+#[test]
+fn format_keeps_the_comments_around_a_folded_dictionary_value() {
+    let numbers = "11111111111111111111111111111111, 22222222222222222222222222222222, 33333333333333333333333333333333";
+    let source = format!("var q = {{\n\t# one\n\t\"a\": [{numbers}],\n\t# two\n\t\"b\": 1,\n}}\n");
+    let repo = repo(None);
+    repo.write("a.gd", &source);
+    assert_eq!(repo.run(&["format"]).status, 0);
+    let elements = numbers.replace(", ", ",\n\t\t");
+    assert_eq!(
+        script(&repo),
+        format!(
+            "var q = {{\n\t# one\n\t\"a\":\n\t[\n\t\t{elements}\n\t],\n\t# two\n\t\"b\": 1,\n}}\n"
+        )
+    );
+}
+
+#[test]
+fn format_splits_other_keywords_from_an_adjacent_word_as_gdtoolkit_does() {
+    let repo = repo(None);
+    repo.write("a.gd", "extendsNode\nvar a = 1 or2\nvar b = 1 asNode\n");
+    let ran = repo.run(&["format"]);
+    assert_eq!(ran.status, 0, "{}", ran.stderr);
+    assert_eq!(
+        script(&repo),
+        "extends Node\nvar a = 1 or 2\nvar b = 1 as Node\n"
+    );
+}

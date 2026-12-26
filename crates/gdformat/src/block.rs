@@ -15,6 +15,7 @@ pub fn format_block<'a>(
     context: &mut Context<'a>,
     surrounding_empty_lines_table: SurroundingEmptyLinesTable,
 ) -> Outcome {
+    context.statement_indent = context.indent;
     let mut block = BlockLines {
         previous_statement_name: None,
         previously_processed_line_number: context.previously_processed_line_number,

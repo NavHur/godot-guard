@@ -102,6 +102,19 @@ Allowed deviations:
 - gdformat changes a string's quotes without changing its value. gdtoolkit
   writes `'\"\''` as `"\\"'"`, which does not parse, and drops backslashes from
   raw strings. A `'''` string that holds a newline keeps its quotes.
+- The parser reads `x is notes` as a test for the type `notes`. gdtoolkit reads
+  `x is not es`, and gdformat writes that.
+- A comment above a dictionary entry whose value folds stays above it, as in
+  gdtoolkit 4.8.0. 4.5.0 moves it into the value or repeats it there.
+- Between a multi-line lambda and the dictionary entry below it, a comment
+  indented no deeper than that entry stays above the entry, and one indented
+  further stays in the lambda's body. gdtoolkit 4.8.0 puts both in the body.
+- A multi-line lambda in nested brackets ends with a comma, or with the closing
+  parenthesis of an operator chain, on its last line. If its body ends in a
+  `match`, either goes on its own line at the statement's indentation. gdtoolkit
+  leaves the next bracket to end the lambda, which Godot cannot parse, and
+  writes what follows a lambda into the comment that ends it. The safety check
+  allows the added comma.
 - An enum value too long for its line folds. gdtoolkit crashes on it.
 - The comment safety check needs a separate match in the output for each
   comment, standalone `gdformat` with `safety_checks: true` included.

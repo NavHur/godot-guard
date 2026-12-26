@@ -7,6 +7,7 @@ use crate::expression::{
 };
 use crate::expression_utils::{expression_contains_lambda, is_expression_forcing_multiple_lines};
 use crate::function_statement::StatementFormatter;
+use crate::lambda_end::push_after_lambda;
 use crate::node::Ex;
 use crate::types::FormattedLines;
 use pycompat::string;
@@ -35,12 +36,19 @@ pub(crate) fn format_subscription_to_multiple_lines<'a>(
         format!("]{}", expression_context.suffix_string),
         expression_context.suffix_line,
     );
-    subscriptee_lines.extend(format_concrete(
-        &expression.child(1),
-        &subscript_expression_context,
-        context,
-    ));
+    let mut subscript_lines =
+        format_concrete(&expression.child(1), &subscript_expression_context, context);
+    if expression_contains_lambda(&expression.child(0)) {
+        keep_indentation(&mut subscript_lines[0].1, &last_text, context);
+    }
+    subscriptee_lines.extend(subscript_lines);
     subscriptee_lines
+}
+
+/// Start `line` with `last_text` as it was indented: in a lambda's body, the indentation is syntax.
+fn keep_indentation(line: &mut String, last_text: &str, context: &Context) {
+    let rewritten = context.indent_string.len() + string::strip(last_text).len();
+    line.replace_range(..rewritten, last_text);
 }
 
 pub(crate) fn collapse_getattr_tree_to_dot_chain<'a>(expression: &Ex<'a>) -> Ex<'a> {
@@ -225,15 +233,12 @@ pub(crate) fn format_lambda_to_multiple_lines<'a>(
         &mut child_context,
         crate::constants::default_surrounding_empty_lines,
     );
-    let (last_block_line_number, last_block_line_content) =
-        block_lines.pop().expect("lambda without block lines");
-    block_lines.push((
-        last_block_line_number,
-        format!(
-            "{last_block_line_content}{}",
-            expression_context.suffix_string
-        ),
-    ));
+    push_after_lambda(
+        &mut block_lines,
+        a_lambda,
+        &expression_context.suffix_string,
+        context,
+    );
     header_lines.extend(block_lines);
     header_lines
 }

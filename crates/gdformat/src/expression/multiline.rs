@@ -18,6 +18,7 @@ use crate::dot_chain::{
     format_lambda_to_multiple_lines, format_subscription_to_multiple_lines,
 };
 use crate::expression_to_str::expression_to_str;
+use crate::lambda_end::{push_after_lambda, unended_lambda};
 use crate::node::Ex;
 use crate::types::FormattedLines;
 use pycompat::string::splitlines;
@@ -395,10 +396,21 @@ pub(crate) fn format_operator_chain_based_expression_to_multiple_lines<'a>(
         &child_expression_context,
         &child_context,
     ));
-    formatted_lines.push((
-        Some(expression.child(-1).end_line()),
-        format!("{}{rpar}{suffix}", context.indent_string),
-    ));
+    match unended_lambda(
+        &expression.child(-1),
+        &formatted_lines,
+        context.indent,
+        context,
+    ) {
+        Some(lambda) => {
+            let end = format!("{rpar}{suffix}");
+            push_after_lambda(&mut formatted_lines, &lambda, &end, context);
+        }
+        None => formatted_lines.push((
+            Some(expression.child(-1).end_line()),
+            format!("{}{rpar}{suffix}", context.indent_string),
+        )),
+    }
     formatted_lines
 }
 
