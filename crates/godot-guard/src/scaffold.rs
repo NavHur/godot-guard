@@ -99,6 +99,8 @@ fn git(root: &Path, args: &[&str], absent: Option<i32>) -> Result<Option<OsStrin
     let output = Command::new("git")
         .args(args)
         .current_dir(root)
+        // It would make `git config` read and write that file instead of the repository's.
+        .env_remove("GIT_CONFIG")
         .output()
         .map_err(|e| Failure::crash("git", e))?;
     if output.status.success() {

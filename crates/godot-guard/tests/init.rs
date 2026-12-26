@@ -6,6 +6,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::LazyLock;
 
 use common::{Repo, Run};
 use godot_guard::config::{Config, TestScript};
@@ -27,6 +28,17 @@ fn init_repo() -> Repo {
     repo
 }
 
+/// The variables git ties to one repository: its index, objects, directories and `-c` overrides.
+static LOCAL_GIT_VARS: LazyLock<Vec<String>> = LazyLock::new(|| {
+    let output = Command::new("git")
+        .args(["rev-parse", "--local-env-vars"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let names = String::from_utf8(output.stdout).unwrap();
+    names.lines().map(str::to_owned).collect()
+});
+
 /// `program` in `directory`, seeing no git config or repository but the fixture's own.
 fn isolated(program: &str, directory: &Path) -> Command {
     let mut command = Command::new(program);
@@ -34,9 +46,10 @@ fn isolated(program: &str, directory: &Path) -> Command {
         .current_dir(directory)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("LC_ALL", "C")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE");
+        .env("GIT_CONFIG_NOSYSTEM", "1");
+    for name in LOCAL_GIT_VARS.iter() {
+        command.env_remove(name);
+    }
     command
 }
 
@@ -277,6 +290,50 @@ fn init_leaves_another_spelling_of_its_hooks_path_alone() {
         assert!(run.stdout.contains("already runs the hooks"), "{run:?}");
         assert!(!run.stdout.contains("call .githooks"), "{run:?}");
     }
+}
+
+#[test]
+fn init_ignores_an_alternate_git_config_file() {
+    let (repo, root) = nested("game");
+    git(&repo.root, &["config", "core.hooksPath", ".husky"]);
+    let scratch = tempfile::tempdir().unwrap();
+    let alternate = scratch.path().join("config");
+    let run = init(&root, &[("GIT_CONFIG", alternate.to_str().unwrap())]);
+    assert_eq!(run.status, 0, "{run:?}");
+    assert!(
+        run.stdout.contains("kept git config core.hooksPath .husky"),
+        "{run:?}"
+    );
+    assert!(!alternate.exists(), "init wrote {alternate:?}");
+}
+
+/// Runs fixture tests in a child process, so the hostile variables never touch this one.
+#[test]
+fn fixtures_ignore_an_inherited_git_index_and_config() {
+    let scratch = tempfile::tempdir().unwrap();
+    let index = scratch.path().join("index");
+    let config = scratch.path().join("config");
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "init_below_the_git_root_installs_hooks_and_ci_that_run",
+            "init_points_git_at_the_hooks",
+        ])
+        .env("GIT_INDEX_FILE", &index)
+        .env("GIT_CONFIG", &config)
+        .env("GIT_CONFIG_PARAMETERS", "'core.hooksPath=parameters'")
+        .env("GIT_CONFIG_COUNT", "1")
+        .env("GIT_CONFIG_KEY_0", "core.hooksPath")
+        .env("GIT_CONFIG_VALUE_0", "counted")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("2 passed"),
+        "{stdout}"
+    );
+    assert!(!index.exists(), "a fixture wrote {index:?}");
+    assert!(!config.exists(), "a fixture wrote {config:?}");
 }
 
 /// A repository with a Godot project in the folder `name`.
