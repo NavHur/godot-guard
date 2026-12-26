@@ -1,5 +1,29 @@
 # godot-guard architecture findings
 
+Reviewed 2026-12-26 on main at `b5007a5d78a70e046914240cdbc8216c31812bb5`.
+
+## New on 2026-12-26
+
+- **Preserve the repository name when exporting a Snapshot (Strong).**
+  I staged one clean script and ran `godot-guard gate --fast --staged` with
+  the CLI built from this commit. It passed in `game`. Renaming the same
+  directory to `game ` (one trailing space) made the gate exit 1 with
+  “No such file or directory” for `game`. Renaming it back restored the pass.
+  In `crates/godot-guard/src/sources.rs`, `export` trims all whitespace
+  from Git’s top-level path. The path reader in `tools.rs` already removes
+  only Git’s final newline. Share that decoding while keeping the hook’s
+  working tree selection. Repeat the rename test in `tests/staged.rs`.
+- **Place a lambda’s closing comma and comments together (Worth exploring).**
+  In `crates/gdformat/src/lambda_end.rs`, a final `match` puts the comma
+  on a line of its own. Then `expression/lists.rs` can remove that comma,
+  move comments and put it back. Have the lambda formatter report where the
+  body ends and place the comma and comments once using the next entry’s
+  indentation. Check a nested `match` with comments on both sides of the
+  comma in `tests/format_lambdas.rs`. Verify that a second pass changes
+  nothing and Godot loads the result. No new formatting failure was observed.
+
+## Previous review
+
 Reviewed 2026-12-19 on main at `1afef7c67bb4edbf32d3b02ea4074af79f7c09c2`.
 
 ## New on 2026-12-19
@@ -31,10 +55,11 @@ Reviewed 2026-12-19 on main at `1afef7c67bb4edbf32d3b02ea4074af79f7c09c2`.
 
 ## Earlier findings
 
-### Still open on December 19
+### Still open on December 26
 
 - **Gate steps and Godot invocation (Worth exploring December 5 and 12, open).**
-  The phase still depends on the display name equalling “import”. Keep phase and
+  The display name “import” still selects the phase. Now “analyzer” also
+  selects the step that writes the script list. Keep step kind, phase and
   arguments together so tests can inspect planned invocations without launching
   a fake Godot process.
 - **Stopping child processes (Worth exploring December 12, open).** Three
