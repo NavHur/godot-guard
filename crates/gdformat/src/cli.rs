@@ -450,7 +450,13 @@ fn format_one_file(
         let _ = writeln!(io.stderr, "would reformat {file_path}");
         return Some(FORMATTED);
     }
-    if let Err(error) = replace_file(&path, &outcome.formatted_code) {
+    let written = replace_file(&path, &outcome.formatted_code, |error| {
+        let _ = writeln!(
+            io.stderr,
+            "gdformat: cannot remove a staging directory: {error}"
+        );
+    });
+    if let Err(error) = written {
         report_cannot_open(file_path, &error, io);
         return Some(FAILED);
     }

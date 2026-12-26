@@ -167,49 +167,59 @@ fn format_with_file_size_limit(repo: &Repo, bytes: libc::rlim_t) -> Output {
     }
 }
 
-/// `godot-guard format` in a process whose calls of the system call `number` fail with EPERM, as `fchown`
+/// `godot-guard format` in a process whose calls of the system calls `numbers` fail with EPERM, as `fchown`
 /// does on another user's script. A seccomp filter does this without a second user.
 #[cfg(target_os = "linux")]
-fn format_refusing(repo: &Repo, number: libc::c_long) -> Output {
+fn format_refusing(repo: &Repo, numbers: &[libc::c_long]) -> Output {
     let refusal = libc::SECCOMP_RET_ERRNO | libc::EPERM as u32;
-    format_filtered(repo, number, refusal)
+    format_filtered(repo, numbers, refusal)
 }
 
-/// `godot-guard format` in a process where a seccomp filter takes `action` on the system call `number`.
+/// `godot-guard format` in a process where seccomp filters take `action` on each of the system calls `numbers`.
 #[cfg(target_os = "linux")]
-fn format_filtered(repo: &Repo, number: libc::c_long, action: u32) -> Output {
+fn format_filtered(repo: &Repo, numbers: &[libc::c_long], action: u32) -> Output {
     let statement = |code: u32, k: u32| libc::sock_filter {
         code: code as u16,
         jt: 0,
         jf: 0,
         k,
     };
-    let mut filter = [
-        // The system call's number is at the start of the data that the filter reads.
-        statement(libc::BPF_LD | libc::BPF_W | libc::BPF_ABS, 0),
-        libc::sock_filter {
-            jf: 1,
-            ..statement(libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K, number as u32)
-        },
-        statement(libc::BPF_RET | libc::BPF_K, action),
-        statement(libc::BPF_RET | libc::BPF_K, libc::SECCOMP_RET_ALLOW),
-    ];
-    // SAFETY: `prctl` is a plain system call, and the filter it reads lives in the closure.
+    let filter_for = |number: &libc::c_long| {
+        [
+            // The system call's number is at the start of the data that the filter reads.
+            statement(libc::BPF_LD | libc::BPF_W | libc::BPF_ABS, 0),
+            libc::sock_filter {
+                jf: 1,
+                ..statement(libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K, *number as u32)
+            },
+            statement(libc::BPF_RET | libc::BPF_K, action),
+            statement(libc::BPF_RET | libc::BPF_K, libc::SECCOMP_RET_ALLOW),
+        ]
+    };
+    let mut filters: Vec<_> = numbers.iter().map(filter_for).collect();
+    // SAFETY: `prctl` is a plain system call, and the filters it reads live in the closure.
     unsafe {
         format_restricted(repo, move || {
-            let program = libc::sock_fprog {
-                len: filter.len() as u16,
-                filter: filter.as_mut_ptr(),
-            };
             // An unprivileged process may install a filter only after giving up new privileges.
             if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 {
                 return Err(std::io::Error::last_os_error());
             }
-            match libc::prctl(libc::PR_SET_SECCOMP, libc::SECCOMP_MODE_FILTER, &program) {
-                0 => Ok(()),
-                _ => Err(std::io::Error::last_os_error()),
-            }
+            filters.iter_mut().try_for_each(|filter| install(filter))
         })
+    }
+}
+
+/// Add `filter` to this process's seccomp filters. It makes only one system call, so it may run before exec.
+#[cfg(target_os = "linux")]
+fn install(filter: &mut [libc::sock_filter]) -> std::io::Result<()> {
+    let program = libc::sock_fprog {
+        len: filter.len() as u16,
+        filter: filter.as_mut_ptr(),
+    };
+    // SAFETY: the program points at the filter, which outlives the call.
+    match unsafe { libc::prctl(libc::PR_SET_SECCOMP, libc::SECCOMP_MODE_FILTER, &program) } {
+        0 => Ok(()),
+        _ => Err(std::io::Error::last_os_error()),
     }
 }
 
@@ -254,7 +264,7 @@ fn a_failed_write_keeps_the_script_and_is_not_called_reformatted() {
 #[test]
 fn a_script_whose_owner_cannot_be_kept_is_left_alone() {
     assert_failed_format_keeps_the_script(
-        |repo| format_refusing(repo, libc::SYS_fchown),
+        |repo| format_refusing(repo, &[libc::SYS_fchown]),
         "Operation not permitted",
     );
 }
@@ -371,7 +381,7 @@ fn a_script_whose_acl_cannot_be_kept_is_left_alone() {
         |repo| {
             let path = repo.root.join("a.gd");
             set_acl(&path, ACCESS_ACL, &one_reader_acl());
-            let ran = format_refusing(repo, libc::SYS_fsetxattr);
+            let ran = format_refusing(repo, &[libc::SYS_fsetxattr]);
             assert_eq!(access_acl(&path), Some(one_reader_acl()));
             ran
         },
@@ -390,7 +400,7 @@ fn a_replacement_is_private_and_has_its_mode_before_its_acl() {
     let before = names(&repo.root);
 
     let kill = libc::SECCOMP_RET_KILL_PROCESS;
-    let ran = format_filtered(&repo, libc::SYS_fsetxattr, kill);
+    let ran = format_filtered(&repo, &[libc::SYS_fsetxattr], kill);
 
     assert_eq!(ran.status.signal(), Some(libc::SIGSYS));
     let mut left = names(&repo.root);
@@ -408,6 +418,62 @@ fn a_replacement_is_private_and_has_its_mode_before_its_acl() {
         (mode(&replacement), access_acl(&replacement)),
         (0o640, None)
     );
+}
+
+/// The system calls that remove a directory.
+#[cfg(target_os = "linux")]
+const DIRECTORY_REMOVALS: &[libc::c_long] = &[
+    libc::SYS_unlinkat,
+    #[cfg(target_arch = "x86_64")]
+    libc::SYS_rmdir,
+];
+
+/// Require that `stderr` names the one staging directory left in `repo`, and why it is still there.
+#[cfg(target_os = "linux")]
+fn assert_reports_the_staging_directory(repo: &Repo, stderr: &str) {
+    let mut left = names(&repo.root);
+    left.retain(|name| name.as_bytes().starts_with(b".gdformat-"));
+    let [staging] = &left[..] else {
+        panic!("one staging directory, not {left:?}")
+    };
+    let report = stderr
+        .lines()
+        .find(|line| line.starts_with("gdformat: cannot remove a staging directory: "))
+        .unwrap_or_else(|| panic!("no cleanup error in {stderr}"));
+    assert!(report.contains(staging.to_str().unwrap()), "{report}");
+    assert!(report.contains("Operation not permitted"), "{report}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_staging_directory_that_cannot_be_removed_is_reported() {
+    let repo = repo(None);
+    repo.write("a.gd", "var x=1\n");
+    let ran = format_refusing(&repo, DIRECTORY_REMOVALS);
+    let stderr = String::from_utf8(ran.stderr).unwrap();
+    assert_eq!(ran.status.code(), Some(0), "{stderr}");
+    assert_eq!(script(&repo), "var x = 1\n");
+    let stdout = String::from_utf8(ran.stdout).unwrap();
+    assert!(stdout.contains("1 file reformatted"), "{stdout}");
+    assert_reports_the_staging_directory(&repo, &stderr);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_cleanup_error_does_not_replace_the_write_error() {
+    let repo = repo(None);
+    let path = repo.write("a.gd", "var x=1\n");
+    set_acl(&path, ACCESS_ACL, &one_reader_acl());
+    let refused = [DIRECTORY_REMOVALS, &[libc::SYS_fsetxattr]].concat();
+    let ran = format_refusing(&repo, &refused);
+    let stderr = String::from_utf8(ran.stderr).unwrap();
+    assert_eq!(ran.status.code(), Some(1), "{stderr}");
+    assert_eq!(script(&repo), "var x=1\n");
+    assert!(
+        stderr.contains("Cannot open file 'a.gd': Operation not permitted"),
+        "{stderr}"
+    );
+    assert_reports_the_staging_directory(&repo, &stderr);
 }
 
 #[test]

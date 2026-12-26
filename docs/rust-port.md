@@ -119,7 +119,8 @@ Allowed deviations:
 - gdformat writes a script to a temporary file in a private directory beside it
   and renames that over the script, so a failed write leaves the old text and is
   not counted or named as reformatted. The directory is `.gdformat-*`, has mode
-  0700 and no ACL, and is removed afterwards; a kill can leave it behind.
+  0700 and no ACL, and is removed afterwards; a kill can leave it behind. A
+  removal that fails is reported on stderr and changes no count or exit status.
   gdtoolkit writes in place, which cuts the script off when the disk fills up,
   and still says `reformatted`. The rename needs a writable directory and splits
   a hard link; a symbolic link stays one. The new file gets the script's owner,
