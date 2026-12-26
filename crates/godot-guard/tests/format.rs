@@ -2,9 +2,15 @@
 
 mod common;
 
+#[cfg(target_os = "linux")]
+use std::ffi::{CStr, CString};
 use std::fs;
+#[cfg(target_os = "linux")]
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::os::unix::process::CommandExt;
+#[cfg(target_os = "linux")]
+use std::path::Path;
 use std::process::{Command, Output};
 
 use common::Repo;
@@ -121,6 +127,23 @@ fn format_splits_other_keywords_from_an_adjacent_word_as_gdtoolkit_does() {
     );
 }
 
+/// `godot-guard format` in a process that `restrict` has limited before it starts.
+///
+/// # Safety
+/// `restrict` runs between fork and exec, so it may make only async-signal-safe calls.
+unsafe fn format_restricted(
+    repo: &Repo,
+    restrict: impl FnMut() -> std::io::Result<()> + Send + Sync + 'static,
+) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_godot-guard"));
+    command.arg("format").current_dir(&repo.root);
+    // SAFETY: the caller's promise about `restrict` is the one `pre_exec` asks for.
+    unsafe {
+        command.pre_exec(restrict);
+    }
+    command.output().unwrap()
+}
+
 /// `godot-guard format` in a process that cannot write a file past `bytes`, which fails partway through a
 /// longer one as a full disk does.
 fn format_with_file_size_limit(repo: &Repo, bytes: libc::rlim_t) -> Output {
@@ -128,23 +151,64 @@ fn format_with_file_size_limit(repo: &Repo, bytes: libc::rlim_t) -> Output {
         rlim_cur: bytes,
         rlim_max: bytes,
     };
-    let mut command = Command::new(env!("CARGO_BIN_EXE_godot-guard"));
-    command.arg("format").current_dir(&repo.root);
     // SAFETY: both calls are async-signal-safe. Ignoring SIGXFSZ makes the write fail instead of killing.
     unsafe {
-        command.pre_exec(move || {
-            libc::signal(libc::SIGXFSZ, libc::SIG_IGN);
+        format_restricted(repo, move || {
+            if libc::signal(libc::SIGXFSZ, libc::SIG_IGN) == libc::SIG_ERR {
+                return Err(std::io::Error::last_os_error());
+            }
             match libc::setrlimit(libc::RLIMIT_FSIZE, &limit) {
                 0 => Ok(()),
                 _ => Err(std::io::Error::last_os_error()),
             }
-        });
+        })
     }
-    command.output().unwrap()
 }
 
-#[test]
-fn a_failed_write_keeps_the_script_and_is_not_called_reformatted() {
+/// `godot-guard format` in a process whose calls of the system call `number` fail with EPERM, as `fchown`
+/// does on another user's script. A seccomp filter does this without a second user.
+#[cfg(target_os = "linux")]
+fn format_refusing(repo: &Repo, number: libc::c_long) -> Output {
+    let statement = |code: u32, k: u32| libc::sock_filter {
+        code: code as u16,
+        jt: 0,
+        jf: 0,
+        k,
+    };
+    let mut filter = [
+        // The system call's number is at the start of the data that the filter reads.
+        statement(libc::BPF_LD | libc::BPF_W | libc::BPF_ABS, 0),
+        libc::sock_filter {
+            jf: 1,
+            ..statement(libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K, number as u32)
+        },
+        statement(
+            libc::BPF_RET | libc::BPF_K,
+            libc::SECCOMP_RET_ERRNO | libc::EPERM as u32,
+        ),
+        statement(libc::BPF_RET | libc::BPF_K, libc::SECCOMP_RET_ALLOW),
+    ];
+    // SAFETY: `prctl` is a plain system call, and the filter it reads lives in the closure.
+    unsafe {
+        format_restricted(repo, move || {
+            let program = libc::sock_fprog {
+                len: filter.len() as u16,
+                filter: filter.as_mut_ptr(),
+            };
+            // An unprivileged process may install a filter only after giving up new privileges.
+            if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            match libc::prctl(libc::PR_SET_SECCOMP, libc::SECCOMP_MODE_FILTER, &program) {
+                0 => Ok(()),
+                _ => Err(std::io::Error::last_os_error()),
+            }
+        })
+    }
+}
+
+/// Run `format` on a long unformatted script, and require that it fails with `error` and changes nothing.
+fn assert_failed_format_keeps_the_script(format: impl FnOnce(&Repo) -> Output, error: &str) {
     let source = "var x=1\n".repeat(2000);
     let repo = repo(None);
     repo.write("a.gd", &source);
@@ -155,18 +219,146 @@ fn a_failed_write_keeps_the_script_and_is_not_called_reformatted() {
         names
     };
     let before = names();
-    let ran = format_with_file_size_limit(&repo, 4096);
+    let ran = format(&repo);
     assert!(script(&repo) == source, "the script changed");
     assert_eq!(names(), before);
     assert_eq!(ran.status.code(), Some(1));
     let stderr = String::from_utf8(ran.stderr).unwrap();
     assert!(
-        stderr.contains("Cannot open file 'a.gd': File too large"),
+        stderr.contains(&format!("Cannot open file 'a.gd': {error}")),
         "{stderr}"
     );
     assert_eq!(
         String::from_utf8(ran.stdout).unwrap(),
         "0 files reformatted, 1 file left unchanged.\n"
+    );
+}
+
+#[test]
+fn a_failed_write_keeps_the_script_and_is_not_called_reformatted() {
+    assert_failed_format_keeps_the_script(
+        |repo| format_with_file_size_limit(repo, 4096),
+        "File too large",
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_script_whose_owner_cannot_be_kept_is_left_alone() {
+    assert_failed_format_keeps_the_script(
+        |repo| format_refusing(repo, libc::SYS_fchown),
+        "Operation not permitted",
+    );
+}
+
+#[cfg(target_os = "linux")]
+const ACCESS_ACL: &CStr = c"system.posix_acl_access";
+
+/// An ACL as Linux stores it: the owner reads and writes, the user 65534 reads, the group and others get
+/// nothing. A file with it has mode 0640, though its group may not read it.
+#[cfg(target_os = "linux")]
+fn one_reader_acl() -> Vec<u8> {
+    const NO_ID: u32 = u32::MAX;
+    let entries: [(u16, u16, u32); 5] = [
+        (0x01, 6, NO_ID), // the owner
+        (0x02, 4, 65534), // a named user
+        (0x04, 0, NO_ID), // the owning group
+        (0x10, 4, NO_ID), // the mask
+        (0x20, 0, NO_ID), // others
+    ];
+    let mut acl = 2_u32.to_le_bytes().to_vec(); // the version
+    for (tag, permissions, id) in entries {
+        acl.extend(tag.to_le_bytes());
+        acl.extend(permissions.to_le_bytes());
+        acl.extend(id.to_le_bytes());
+    }
+    acl
+}
+
+#[cfg(target_os = "linux")]
+fn set_acl(path: &Path, name: &CStr, acl: &[u8]) {
+    let path = CString::new(path.as_os_str().as_bytes()).unwrap();
+    // SAFETY: both strings end in NUL, and the length is that of the value.
+    let set = unsafe {
+        libc::setxattr(
+            path.as_ptr(),
+            name.as_ptr(),
+            acl.as_ptr().cast(),
+            acl.len(),
+            0,
+        )
+    };
+    assert_eq!(set, 0, "{}", std::io::Error::last_os_error());
+}
+
+/// The access ACL of the file at `path`, if it has one beyond its mode.
+#[cfg(target_os = "linux")]
+fn access_acl(path: &Path) -> Option<Vec<u8>> {
+    let path = CString::new(path.as_os_str().as_bytes()).unwrap();
+    let mut acl = [0_u8; 256];
+    // SAFETY: both strings end in NUL, and the length is that of the buffer.
+    let size = unsafe {
+        libc::getxattr(
+            path.as_ptr(),
+            ACCESS_ACL.as_ptr(),
+            acl.as_mut_ptr().cast(),
+            acl.len(),
+        )
+    };
+    let Ok(size) = usize::try_from(size) else {
+        let error = std::io::Error::last_os_error();
+        assert_eq!(error.raw_os_error(), Some(libc::ENODATA), "{error}");
+        return None;
+    };
+    Some(acl[..size].to_vec())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn format_keeps_a_scripts_access_acl() {
+    let repo = repo(None);
+    let path = repo.write("a.gd", "var x=1\n");
+    set_acl(&path, ACCESS_ACL, &one_reader_acl());
+    let ran = repo.run(&["format"]);
+    assert_eq!(ran.status, 0, "{}", ran.stderr);
+    assert_eq!(script(&repo), "var x = 1\n");
+    assert_eq!(access_acl(&path), Some(one_reader_acl()));
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o640
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn format_gives_a_script_no_acl_from_its_directory() {
+    let repo = repo(None);
+    let path = repo.write("a.gd", "var x=1\n");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+    // Set after the script exists, so that only a new file inherits it.
+    set_acl(&repo.root, c"system.posix_acl_default", &one_reader_acl());
+    let ran = repo.run(&["format"]);
+    assert_eq!(ran.status, 0, "{}", ran.stderr);
+    assert_eq!(script(&repo), "var x = 1\n");
+    assert_eq!(access_acl(&path), None);
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o640
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_script_whose_acl_cannot_be_kept_is_left_alone() {
+    assert_failed_format_keeps_the_script(
+        |repo| {
+            let path = repo.root.join("a.gd");
+            set_acl(&path, ACCESS_ACL, &one_reader_acl());
+            let ran = format_refusing(repo, libc::SYS_fsetxattr);
+            assert_eq!(access_acl(&path), Some(one_reader_acl()));
+            ran
+        },
+        "Operation not permitted",
     );
 }
 
