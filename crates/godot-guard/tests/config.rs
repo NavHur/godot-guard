@@ -59,6 +59,10 @@ fn wrong_shapes_are_errors() {
         ("gate: 0\n", "gate must be a mapping"),
         ("boundaries: false\n", "boundaries must be a list"),
         ("paths: false\n", "paths must be a list of strings"),
+        (
+            "paths: []\n",
+            "paths must name at least one directory or script; omit it to scan the whole project",
+        ),
         ("exclude: {}\n", "exclude must be a list of strings"),
     ];
     for (text, message) in cases {
