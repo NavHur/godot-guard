@@ -284,6 +284,20 @@ fn unparsable_file_is_one_error() {
 }
 
 #[test]
+fn a_bad_dedent_is_reported_at_its_line() {
+    let dedent = "func f():\n\tif x:\n\t\t\tpass\n\n\t\t# note\n\t  pass\n";
+    let repo = Repo::new(&[("broken.gd", dedent)], None);
+    let result = analyze_alone(&repo, "broken.gd");
+    let found: Vec<_> = result
+        .problems
+        .iter()
+        .map(|p| (p.line, p.message.as_str()))
+        .collect();
+    let message = "cannot parse: Unexpected dedent to column 6. Expected dedent to 4";
+    assert_eq!(found, [(6, message)]);
+}
+
+#[test]
 fn a_boundary_path_is_normalized_as_the_other_paths_are() {
     for path in ["./scripts/**", "scripts//", ".", "./"] {
         let config_text = format!(

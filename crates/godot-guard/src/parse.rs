@@ -15,8 +15,8 @@ pub fn parse_all(sources: &[&str]) -> Vec<Parsed> {
     sources.par_iter().map(|source| parse(source)).collect()
 }
 
-/// `rules.tree_rules`'s reading of a parse error: line 1 where lark has none, and the first line of
-/// the exception's text, or its type's name when the text is empty.
+/// `rules.tree_rules`'s reading of a parse error: the line of a bad dedent, line 1 where lark has none
+/// otherwise, and the first line of the exception's text, or its type's name when the text is empty.
 pub fn parse(source: &str) -> Parsed {
     match gdscript::parse(source) {
         Ok(tree) => Parsed::Tree(tree),
@@ -35,10 +35,11 @@ pub fn parse(source: &str) -> Parsed {
                     .unwrap_or_default()
                     .to_owned(),
             };
-            Parsed::Error {
-                line: error.line.unwrap_or(1).max(1),
-                message,
-            }
+            let line = match error.kind {
+                ErrorKind::Dedent { line, .. } => line,
+                _ => error.line.unwrap_or(1).max(1),
+            };
+            Parsed::Error { line, message }
         }
     }
 }

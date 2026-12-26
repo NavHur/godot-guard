@@ -115,6 +115,8 @@ Allowed deviations:
   leaves the next bracket to end the lambda, which Godot cannot parse, and
   writes what follows a lambda into the comment that ends it. The safety check
   allows the added comma.
+- `check` reports an `Unexpected dedent` at the line that dedents. gdtoolkit's
+  error has no line, which 0.4.0 reads as line 1. The text is unchanged.
 - An enum value too long for its line folds. gdtoolkit crashes on it.
 - The comment safety check needs a separate match in the output for each
   comment, standalone `gdformat` with `safety_checks: true` included.

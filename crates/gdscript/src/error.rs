@@ -23,8 +23,12 @@ pub enum ErrorKind {
     },
     /// lark's `UnexpectedCharacters`: no terminal matches at all.
     UnexpectedCharacters { character: char },
-    /// lark's `DedentError`.
-    Dedent { indent: usize, expected: usize },
+    /// lark's `DedentError`, plus the 1-based `line` that dedents, which lark leaves out.
+    Dedent {
+        indent: usize,
+        expected: usize,
+        line: usize,
+    },
     /// A Python exception other than lark's that gdtoolkit's indenter can raise on bad input (an
     /// `AssertionError` on unbalanced brackets).
     Indenter(&'static str),
@@ -58,7 +62,9 @@ impl fmt::Display for ParseError {
                 )?;
                 at(f)
             }
-            ErrorKind::Dedent { indent, expected } => write!(
+            ErrorKind::Dedent {
+                indent, expected, ..
+            } => write!(
                 f,
                 "Unexpected dedent to column {indent}. Expected dedent to {expected}"
             ),
