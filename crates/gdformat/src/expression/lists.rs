@@ -3,6 +3,7 @@
 use super::{format_concrete, format_standalone_expression};
 use crate::context::{Context, ExpressionContext};
 use crate::expression_utils::{is_any_comma, is_trailing_comma};
+use crate::lambda_end::{push_after_lambda, unended_lambda};
 use crate::node::Ex;
 use crate::types::FormattedLines;
 
@@ -79,6 +80,7 @@ pub(super) fn format_kv_pair_to_multiple_lines<'a>(
     );
     let mut key_lines =
         format_standalone_expression(&expression.child(0), &key_expression_context, context);
+    let value = expression.child(1);
     let value_expression_context = ExpressionContext::new(
         "",
         value.line(),
@@ -158,6 +160,13 @@ pub(super) fn format_contextless_comma_separated_list_to_multiple_lines<'a>(
             &child_expression_context,
             context,
         ));
+    }
+    if let Some(last) = elements.last().filter(|_| !trailing_comma_present) {
+        // `context` is the elements'; their closing bracket is one level out.
+        let bracket_indent = context.indent - context.single_indent;
+        if let Some(lambda) = unended_lambda(last, &formatted_lines, bracket_indent, context) {
+            push_after_lambda(&mut formatted_lines, &lambda, ",", context);
+        }
     }
     formatted_lines
 }

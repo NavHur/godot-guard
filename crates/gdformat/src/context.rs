@@ -5,6 +5,8 @@ pub struct Context<'a> {
     pub single_indent_string: &'a str,
     pub indent: usize,
     pub indent_string: String,
+    /// The indentation of the innermost statement around what is being formatted.
+    pub statement_indent: usize,
     pub previously_processed_line_number: i64,
     pub max_line_length: i64,
     pub gdscript_code_lines: &'a [&'a str],
@@ -27,6 +29,7 @@ impl<'a> Context<'a> {
             single_indent_string,
             indent: 0,
             indent_string: String::new(),
+            statement_indent: 0,
             previously_processed_line_number: 0,
             max_line_length,
             gdscript_code_lines,

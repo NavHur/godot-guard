@@ -7,6 +7,7 @@ use crate::expression::{
 };
 use crate::expression_utils::{expression_contains_lambda, is_expression_forcing_multiple_lines};
 use crate::function_statement::StatementFormatter;
+use crate::lambda_end::push_after_lambda;
 use crate::node::Ex;
 use crate::types::FormattedLines;
 use pycompat::string;
@@ -225,15 +226,12 @@ pub(crate) fn format_lambda_to_multiple_lines<'a>(
         &mut child_context,
         crate::constants::default_surrounding_empty_lines,
     );
-    let (last_block_line_number, last_block_line_content) =
-        block_lines.pop().expect("lambda without block lines");
-    block_lines.push((
-        last_block_line_number,
-        format!(
-            "{last_block_line_content}{}",
-            expression_context.suffix_string
-        ),
-    ));
+    push_after_lambda(
+        &mut block_lines,
+        a_lambda,
+        &expression_context.suffix_string,
+        context,
+    );
     header_lines.extend(block_lines);
     header_lines
 }

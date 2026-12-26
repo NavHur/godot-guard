@@ -21,6 +21,7 @@ mod expression_utils;
 mod formatter;
 mod function_statement;
 mod function_statement_to_str;
+mod lambda_end;
 mod node;
 mod parse;
 mod property;

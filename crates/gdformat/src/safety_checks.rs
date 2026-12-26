@@ -233,8 +233,27 @@ fn signal_stmt(mut args: Vec<Loose>) -> Loose {
     tree_of("signal_stmt", args)
 }
 
+fn is_tree_named(node: &Loose, name: &str) -> bool {
+    matches!(node, Loose::Tree { data, .. } if *data == name)
+}
+
+/// The formatter ends a multi-line lambda with a comma where Godot needs one; see `lambda_end`.
+fn ends_in_lambda(node: &Loose) -> bool {
+    match node {
+        Loose::Tree { data: "lambda", .. } => true,
+        Loose::Tree { children, .. } => children.last().is_some_and(ends_in_lambda),
+        _ => false,
+    }
+}
+
 fn loosen_tree(tree: &Tree) -> Loose {
-    let args: Vec<Loose> = tree.children.iter().map(loosen).collect();
+    let mut args: Vec<Loose> = tree.children.iter().map(loosen).collect();
+    if let [.., element, last] = args.as_slice()
+        && is_tree_named(last, "trailing_comma")
+        && ends_in_lambda(element)
+    {
+        args.pop();
+    }
     match tree.data {
         "par_expr" | "par_pattern" | "string" | "rstring" => {
             args.into_iter().next().expect("a tree without its child")
