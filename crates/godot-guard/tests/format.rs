@@ -103,3 +103,15 @@ fn format_keeps_the_comments_around_a_folded_dictionary_value() {
         )
     );
 }
+
+#[test]
+fn format_splits_other_keywords_from_an_adjacent_word_as_gdtoolkit_does() {
+    let repo = repo(None);
+    repo.write("a.gd", "extendsNode\nvar a = 1 or2\nvar b = 1 asNode\n");
+    let ran = repo.run(&["format"]);
+    assert_eq!(ran.status, 0, "{}", ran.stderr);
+    assert_eq!(
+        script(&repo),
+        "extends Node\nvar a = 1 or 2\nvar b = 1 as Node\n"
+    );
+}

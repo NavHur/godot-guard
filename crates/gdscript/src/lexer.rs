@@ -216,12 +216,12 @@ impl<'s> Lexer<'s> {
     }
 }
 
-/// Whether `rest` starts with `text`, and a word at the end of `text` ends there. lark compares only the
-/// characters, so it reads `x is notes` as `x is not es`.
-fn starts_with_whole(rest: &str, text: &str) -> bool {
+/// Whether the literal terminal `text` matches at the start of `rest`. lark compares only the characters,
+/// so it reads `x is notes` as `x is not es`; `is not` alone has to end at a word boundary here.
+fn matches_literal(rest: &str, text: &str) -> bool {
     let is_word = |c: char| c == '_' || c.is_alphanumeric();
     rest.strip_prefix(text)
-        .is_some_and(|after| !(text.ends_with(is_word) && after.starts_with(is_word)))
+        .is_some_and(|after| !(text == "is not" && after.starts_with(is_word)))
 }
 
 /// The first terminal, in lexer order, that matches at the start of `rest`, and its byte length.
@@ -231,7 +231,7 @@ fn scan(grammar: &Grammar, candidates: &[Vec<Symbol>], rest: &str) -> Option<(Sy
     candidates[class]
         .iter()
         .find_map(|&symbol| match pattern(grammar, symbol) {
-            Pattern::Str(text) => starts_with_whole(rest, text).then_some((symbol, text.len())),
+            Pattern::Str(text) => matches_literal(rest, text).then_some((symbol, text.len())),
             Pattern::Re(matcher) => matchers::match_at(*matcher, rest).map(|len| (symbol, len)),
         })
 }
