@@ -300,6 +300,7 @@ make test        # cargo test, python -m unittest
 
 The Python steps need ruff 0.17.3 and ty 0.0.94 on PATH and the `.venv` below. CI runs the same cargo flags,
 ruff and ty (the formatters with `--check`); clippy covers `cargo check` there.
+The release workflow tests in `make test` also need `jq` and `sha256sum` on PATH.
 
 `make hooks` enables `.githooks/` for a clone (`git config core.hooksPath .githooks`). pre-commit
 checks staged Python with `ruff format --check` and `ruff check`, plus `cargo fmt --check` when Rust is
