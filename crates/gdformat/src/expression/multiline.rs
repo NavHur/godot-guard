@@ -17,7 +17,7 @@ use crate::dot_chain::{
     format_dot_chain_to_multiple_lines, format_lambda_header_to_multiple_lines,
     format_lambda_to_multiple_lines, format_subscription_to_multiple_lines,
 };
-use crate::expression_to_str::{expression_to_str, minus_to_str};
+use crate::expression_to_str::{expression_to_str, minus_before};
 use crate::lambda_end::{push_after_lambda, unended_lambda};
 use crate::node::Ex;
 use crate::types::FormattedLines;
@@ -168,15 +168,19 @@ fn format_unary_to_multiple_lines<'a>(
     let operand = expression.child(1);
     let mut operator = expression_to_str(&expression.child(0));
     if operator == "-" {
-        // A folded operator chain is put in parentheses, which keeps the minus off its number.
-        if OPERATOR_CHAIN_EXPRESSIONS.contains(&operand.data()) {
-            let mut operand_context = expression_context.clone();
-            operand_context.prefix_string.push_str(&operator);
-            return format_foldable_to_multiple_lines(&operand, &operand_context, context);
-        }
-        operator = minus_to_str(expression).to_owned();
+        operator = minus_before(&operand, &expression_to_str(&operand)).to_owned();
     }
-    append_to_expression_context_and_pass(&operator, &operand, expression_context, context)
+    let mut lines =
+        append_to_expression_context_and_pass(&operator, &operand, expression_context, context);
+    // A folded chain may be put in parentheses, which keep the minus off its number.
+    let before = format!(
+        "{}{}",
+        context.indent_string, expression_context.prefix_string
+    );
+    if lines[0].1.strip_prefix(&before) == Some("- (") {
+        lines[0].1 = format!("{before}-(");
+    }
+    lines
 }
 
 fn format_getattr_to_multiple_lines<'a>(

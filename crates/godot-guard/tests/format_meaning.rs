@@ -58,6 +58,12 @@ fn a_folded_minus_stays_apart_from_the_number_that_starts_its_operand() {
             "- 2.5.foo(",
         ),
         (
+            "a call one column too long to fold at its arguments",
+            17,
+            "var x = - 2.5.foo(a, b)\n".to_owned(),
+            "-(",
+        ),
+        (
             "a subscript",
             100,
             format!("func f():\n\treturn - 2 [{long} + {long}]\n"),
@@ -78,6 +84,21 @@ fn a_folded_minus_stays_apart_from_the_number_that_starts_its_operand() {
             assert!(script.contains(written), "{name}: {script}");
         }
     }
+}
+
+/// A name cannot fold, so the line stays too long.
+#[test]
+fn a_minus_before_a_name_too_long_for_its_line_is_kept() {
+    let name = "a".repeat(100);
+    assert_kept("a value", &format!("var x = -{name}\n"));
+    assert_kept("an item", &format!("var x = [\n\t1,\n\t-{name},\n]\n"));
+}
+
+/// Writing each operand twice would take 2 to the power of 30 steps here.
+#[test]
+fn a_minus_before_many_nested_parentheses_is_written_once_each() {
+    let (open, close) = ("-(".repeat(30), ")".repeat(30));
+    assert_kept("nested", &format!("var x = {open}a{close}\n"));
 }
 
 #[test]

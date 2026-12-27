@@ -183,14 +183,14 @@ fn not_in_op_to_str(_: &Ex) -> String {
 }
 
 fn neg_expr_to_str(e: &Ex) -> String {
-    format!("{}{}", minus_to_str(e), str_of(e, 1))
+    let operand = str_of(e, 1);
+    format!("{}{operand}", minus_before(&e.child(1), &operand))
 }
 
-/// A minus right before a number is part of it, so `-2 ** 2` is not `- 2 ** 2`.
-pub(crate) fn minus_to_str(negation: &Ex) -> &'static str {
-    let operand = negation.child(1);
-    let starts_with_number =
-        str_of(negation, 1).starts_with(|c: char| c.is_ascii_digit() || c == '.');
+/// The minus for `operand`, which is written as `written`. A minus right before a number is part of it, so
+/// `-2 ** 2` is not `- 2 ** 2`.
+pub(crate) fn minus_before(operand: &Ex, written: &str) -> &'static str {
+    let starts_with_number = written.starts_with(|c: char| c.is_ascii_digit() || c == '.');
     match starts_with_number && !operand.is_token() {
         true => "- ",
         false => "-",
