@@ -158,9 +158,14 @@ Allowed deviations:
 - The import step also fails while an asset's `.import` file says
   `valid=false`, and names the asset. Godot writes that line when it cannot
   import a file, then skips the file without an error, so 0.4.0 fails once and
-  passes from then on. After a failed import the step deletes
-  `.godot/editor/filesystem_cache*`, so that Godot reads every scene again and
+  passes from then on. It reads the assets Godot scans: through symlinked
+  directories, but not hidden files and directories, directories holding
+  `.gdignore` or a nested `project.godot`, or assets that are gone. After a
+  failed import the step deletes `filesystem_cache` and its version number in
+  `.godot/editor` and `godot/editor`, so that Godot reads every scene again and
   repeats the errors of a broken one.
+- A `boundary` pattern with a `\N{name}` escape is a config error. 0.4.0
+  matches the named character.
 - `run` and the gate's Godot steps also see an `ERROR:` or `WARNING:` printed
   after unfinished output, by the `at:` line that follows it.
 - `gate --staged` in a hook in a linked worktree finds the top of the worktree

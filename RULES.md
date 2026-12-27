@@ -31,8 +31,9 @@ set to warn or off ([SPEC.md](SPEC.md), "Ratchet baseline").
   `gdlint:`/`warning_ignore`/`region` directives). Match hexstead's
   `tools/check_gdscript.py` and pedro-best-practices `long_comments.py`;
   where they disagree, follow `long_comments.py`, except for the deviations
-  docs/rust-port.md allows. A script that does not parse has only its
-  `parse-error`. Key: `path` (the count of long comments in the file).
+  docs/rust-port.md allows. A script that does not parse gets no
+  `long-comment` result, and keeps its baseline entry. Key: `path` (the count
+  of long comments in the file).
 - **interface-cap**: top-level `@export` vars (not group/subgroup/category,
   `@export_storage`, or `@export_tool_button`), `signal`s, and parameters of
   `_init`, `setup`, `configure`, counted on the parse tree. Scripts whose
@@ -56,7 +57,7 @@ set to warn or off ([SPEC.md](SPEC.md), "Ratchet baseline").
   Each code line (comments stripped; a `#` inside a string, including
   `&""` and `^""` literals and triple-quoted strings, is not a comment) in a
   matching file is searched for each pattern, written in the syntax of Python's
-  `re`. String contents are searched. Not baselined: existing hits must be fixed before adoption.
+  `re`, except `\N{name}`. String contents are searched. Not baselined: existing hits must be fixed before adoption.
   hexstead's `domain-boundary` rule moves here unchanged.
 - **analyzer-config**: `project.godot` sets each GDScript analyzer warning in
   `godot_warnings.REQUIRED` to 2 (error) in its `[debug]` section. The

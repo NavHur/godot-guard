@@ -444,3 +444,17 @@ fn a_missing_entry_is_reported_on_its_own_rules_line() {
         "{output}\n{text}"
     );
 }
+
+#[test]
+fn a_missing_entry_is_found_however_its_key_is_escaped() {
+    let repo = Repo::new(&[("a.gd", "extends Node\n")], None);
+    let config = repo.config();
+    let text = "{\n  \"version\": 1,\n  \"cognitive-complexity\": {\n    \"café.gd::gone\": 30\n  },\n  \
+                \"cyclomatic-complexity\": {\n    \"caf\\u00e9.gd::gone\" : 30\n  }\n}\n";
+    repo.write(".godot-guard-baseline.json", text);
+    let (_, output) = check(&config, None);
+    for line in [4, 7] {
+        let expected = format!(".godot-guard-baseline.json:{line}: baseline entry");
+        assert!(output.contains(&expected), "{output}");
+    }
+}

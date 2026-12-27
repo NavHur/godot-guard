@@ -322,9 +322,16 @@ fn a_forbidden_pattern_matches_what_python_matches() {
         ("[[:alpha:]] ?&", &[]),
         ("[[]a", &[5]),
         (r"h[\[(]", &[5]),
+        ("(?x)# [\n [&&]", &[3]),
+        ("(?# [)[&&]", &[3]),
+        (r"\046", &[3]),
+        (r"[\046]", &[3]),
     ];
     for (pattern, expected) in cases {
-        let config = format!("boundaries:\n  - {{paths: ['*'], forbid: ['{pattern}']}}\n");
+        // A YAML block scalar keeps a pattern's newlines and backslashes.
+        let block = pattern.replace('\n', "\n        ");
+        let config =
+            format!("boundaries:\n  - paths: ['*']\n    forbid:\n      - |-\n        {block}\n");
         let repo = Repo::new(&[("a.gd", script)], Some(&config));
         let result = analyze_alone(&repo, "a.gd");
         assert_eq!(boundary_lines(&result), expected, "{pattern}");

@@ -270,12 +270,7 @@ fn a_comment_is_not_a_setting() {
 
 #[test]
 fn a_semicolon_in_a_string_starts_no_comment() {
-    let text = project(&[
-        "file_logging/log_path=\"user://a;b\\\";c\"",
-        "gdscript/warnings/unsafe_cast=1",
-    ]);
-    assert_eq!(
-        one(&text).line,
-        line_of(&text, "gdscript/warnings/unsafe_cast=1")
-    );
+    let text = project(&[r#"gdscript/warnings/directory_rules={"res://a;b": 0}"#]);
+    let message = one(&text).message;
+    assert!(message.contains("under res://a;b;"), "{message}");
 }

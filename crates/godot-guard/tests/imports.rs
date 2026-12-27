@@ -3,6 +3,8 @@
 
 mod common;
 
+use std::os::unix::fs::symlink;
+
 use common::shim::{CLEAN, Shim};
 use common::{Repo, Run, strict_project};
 
@@ -63,6 +65,72 @@ fn an_asset_that_godot_does_not_scan_may_be_marked_as_failed() {
 }
 
 #[test]
+fn an_asset_behind_a_linked_directory_fails_every_gate() {
+    let files = [("art/.keep", ""), (".shared/bad.ogg", "OggS not")];
+    let shim = importing(&files, "");
+    shim.repo.write(".shared/bad.ogg.import", FAILED);
+    symlink("../.shared", shim.repo.root.join("art/linked")).unwrap();
+    symlink("..", shim.repo.root.join("art/loop")).unwrap();
+    for _ in 0..2 {
+        let run = shim.run(&["gate"]);
+        assert_eq!(run.status, 1, "{run:?}");
+        assert!(run.stdout.contains("art/linked/bad.ogg: Godot"), "{run:?}");
+    }
+}
+
+#[test]
+fn an_asset_that_cannot_be_looked_at_stops_the_gate() {
+    let shim = importing(&[("bad.ogg.import", FAILED)], "");
+    symlink("bad.ogg", shim.repo.root.join("bad.ogg")).unwrap();
+    let run = shim.run(&["gate"]);
+    assert_ne!(run.status, 0, "{run:?}");
+    assert!(format!("{run:?}").contains("bad.ogg: "), "{run:?}");
+}
+
+#[test]
+fn the_mark_is_read_from_the_remap_section_however_it_is_spaced() {
+    let spaced = "[remap]\n\nimporter=\"keep\"\n  valid = false ; why\n";
+    let elsewhere = "[remap]\n\nimporter=\"keep\"\n\n[params]\n\nvalid=false\n";
+    for (settings, status) in [(spaced, 1), (elsewhere, 0)] {
+        let files = [("bad.ogg", "OggS"), ("bad.ogg.import", settings)];
+        let run = importing(&files, "").run(&["gate"]);
+        assert_eq!(run.status, status, "{run:?}");
+    }
+}
+
+const FAILING_IMPORT: &str = "echo 'ERROR: Parse Error. [Resource file res://a.tscn:3]'";
+
+#[test]
+fn a_failed_import_deletes_only_godots_file_cache() {
+    let visible = "godot/editor/filesystem_cache10";
+    let kept = [
+        ".godot/editor/filesystem_cache_notes",
+        "godot/editor/filesystem_cache",
+    ];
+    let files = [(visible, "cached"), (kept[0], "notes"), (kept[1], "notes")];
+    let shim = importing(&files, FAILING_IMPORT);
+    assert_eq!(shim.run(&["gate"]).status, 1);
+    assert!(!shim.repo.root.join(visible).exists());
+    for name in kept {
+        assert!(shim.repo.root.join(name).exists(), "{name}");
+    }
+}
+
+#[test]
+fn a_failed_import_deletes_nothing_through_a_link_out_of_the_project() {
+    let outside = Repo::new(&[("filesystem_cache10", "cached")], None);
+    let shim = importing(&[(".godot/.keep", "")], FAILING_IMPORT);
+    symlink(&outside.root, shim.repo.root.join(".godot/editor")).unwrap();
+    let run = shim.run(&["gate"]);
+    assert_ne!(run.status, 0, "{run:?}");
+    assert!(
+        format!("{run:?}").contains("links outside the project"),
+        "{run:?}"
+    );
+    assert!(outside.root.join("filesystem_cache10").exists());
+}
+
+#[test]
 fn only_a_failed_import_makes_the_next_one_read_every_file_again() {
     let project = [(FILE_CACHE, "cached"), (".godot/uid_cache.bin", "ids")];
     let cached = |shim: &Shim, name: &str| shim.repo.root.join(name).exists();
@@ -71,10 +139,7 @@ fn only_a_failed_import_makes_the_next_one_read_every_file_again() {
     assert_eq!(passing.run(&["gate"]).status, 0);
     assert!(cached(&passing, FILE_CACHE));
 
-    let failing = importing(
-        &project,
-        "echo 'ERROR: Parse Error. [Resource file res://a.tscn:3]'",
-    );
+    let failing = importing(&project, FAILING_IMPORT);
     assert_eq!(failing.run(&["gate"]).status, 1);
     assert!(!cached(&failing, FILE_CACHE));
     assert!(cached(&failing, ".godot/uid_cache.bin"));
@@ -150,4 +215,31 @@ fn a_real_import_that_only_fails_on_a_fresh_checkout_passes_the_next_time() {
     if let Some([_, second]) = two_real_gates(&files) {
         assert_eq!(second.status, 0, "{second:?}");
     }
+}
+
+#[test]
+fn a_real_import_fails_again_behind_a_link_or_with_a_visible_data_directory() {
+    let Some(linked) = real_project(&[("a.gd", CLEAN), ("art/.keep", "")]) else {
+        return;
+    };
+    linked.write(".shared/bad.ogg", "OggS not");
+    symlink("../.shared", linked.root.join("art/linked")).unwrap();
+
+    let setting = "\n[application]\n\nconfig/use_hidden_project_data_directory=false\n";
+    let project = format!("{}{setting}", strict_project());
+    let conflict = "[gd_scene format=3]\n\n<<<<<<< HEAD\n[node name=\"A\" type=\"Node\"]\n";
+    let files = [
+        ("project.godot", project.as_str()),
+        ("a.gd", CLEAN),
+        ("other.tscn", conflict),
+    ];
+    let visible = Repo::new(&files, Some(IMPORT_ONLY));
+
+    for repo in [&linked, &visible] {
+        for _ in 0..2 {
+            let gate = repo.run(&["gate"]);
+            assert_eq!(gate.status, 1, "{gate:?}");
+        }
+    }
+    assert!(visible.root.join("godot/editor").is_dir());
 }

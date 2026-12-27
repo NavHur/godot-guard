@@ -1,7 +1,8 @@
 //! Score GDScript functions on a gdtoolkit parse tree.
 //!
 //! Ported from godot-guard's `complexity.py`, itself ported from pedro-best-practices `complexity_core.py`
-//! and `complexity_gdscript.py`; the scores must stay identical (tests/oracle_rules.rs).
+//! and `complexity_gdscript.py`; the scores must stay identical (tests/oracle_rules.rs)
+//! except for the deviations docs/rust-port.md allows.
 //!
 //! Cognitive complexity follows the SonarSource whitepaper (G. Ann Campbell, v1.7): structural increments
 //! cost 1 plus the current nesting, fundamental increments cost 1, nested functions add a nesting level and

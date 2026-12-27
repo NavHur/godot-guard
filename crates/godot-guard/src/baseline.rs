@@ -111,11 +111,22 @@ pub fn write(path: &Path, data: &Data) -> Result<()> {
 
 /// The first line from `start` on that holds `key`, or `start` if none does.
 fn key_line(text: &str, key: &str, start: usize) -> usize {
-    let needle = json::quote(key) + ":";
     text.lines()
         .skip(start - 1)
-        .position(|line| line.contains(&needle))
+        .position(|line| names(line, key))
         .map_or(start, |offset| start + offset)
+}
+
+/// Whether `line` holds an object key that reads as `key`, however its characters are escaped.
+fn names(line: &str, key: &str) -> bool {
+    line.match_indices('"').any(|(at, _)| {
+        let mut strings = serde_json::Deserializer::from_str(&line[at..]).into_iter::<String>();
+        let found = matches!(strings.next(), Some(Ok(text)) if text == key);
+        found
+            && line[at + strings.byte_offset()..]
+                .trim_start()
+                .starts_with(':')
+    })
 }
 
 /// Current values by (rule, key), and the paths that failed to parse.

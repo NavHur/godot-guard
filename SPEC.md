@@ -42,7 +42,7 @@ hexstead (`PedroNavHur/hexstead`) and wingmen (`PedroNavHur/heavenrest`).
   `complexity_gdscript.py`, `godot_interface.py`, the GDScript parts of
   `long_comments.py`). The complexity scores must match
   `complexity_gdscript.py` exactly on every function of hexstead and wingmen
-  (parity test, below). The interface counts must match `godot_interface.py`, except for the
+  (parity test, below), except for the deviations docs/rust-port.md allows. The interface counts must match `godot_interface.py`, except for the
   deviations docs/rust-port.md allows.
 
 ## Config: `.godot-guard.yml` at the repo root
@@ -271,9 +271,13 @@ Run from anywhere inside the repo; the root is the nearest directory holding
   - The import step also fails while any asset's `.import` file says
     `valid=false`, and says to fix the asset and delete that line. Godot writes
     it when it cannot import a file, and from then on skips the file, fixed or
-    not, without an error. After a failed import the step deletes
-    `.godot/editor/filesystem_cache*`: Godot otherwise reads a scene again, and
-    repeats its errors, only once the scene has changed.
+    not, without an error. It reads the assets Godot scans: it follows
+    symlinked directories, and skips hidden files and directories, directories
+    holding `.gdignore` or a nested `project.godot`, and assets that are gone.
+    After a failed import the step deletes `filesystem_cache` and its version
+    number in `.godot/editor` and `godot/editor`: Godot otherwise reads a scene
+    again, and repeats its errors, only once the scene has changed. It does not
+    delete through a link that leads out of the project, and says so.
   - The analyzer step loads every scanned script headless, as hexstead's
     `tools/lint_gdscript.gd` does. Ship that script as package data and
     run it without writing into the repository; verify how Godot 4.7.1
