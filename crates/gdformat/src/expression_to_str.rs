@@ -182,8 +182,15 @@ fn not_in_op_to_str(_: &Ex) -> String {
     "not in".to_owned()
 }
 
+/// A minus right before a number is part of it, so `-2 ** 2` is not `- 2 ** 2`.
 fn neg_expr_to_str(e: &Ex) -> String {
-    format!("-{}", str_of(e, 1))
+    let operand = str_of(e, 1);
+    let starts_with_number = operand.starts_with(|c: char| c.is_ascii_digit() || c == '.');
+    let spacing = match starts_with_number && !e.child(1).is_token() {
+        true => " ",
+        false => "",
+    };
+    format!("-{spacing}{operand}")
 }
 
 fn bitw_not_to_str(e: &Ex) -> String {
@@ -359,7 +366,9 @@ fn operator_chain_based_expression_to_str(expression: &Ex) -> String {
 
 fn call_to_str(call: &Ex) -> String {
     let callee = expression_to_str(&call.child(0));
-    format!("{callee}({})", arguments_to_str(&call.children_from(1)))
+    let arguments = arguments_to_str(&call.children_from(1));
+    let trailing_comma = if has_trailing_comma(call) { "," } else { "" };
+    format!("{callee}({arguments}{trailing_comma})")
 }
 
 fn arguments_to_str(arguments: &[Ex]) -> String {

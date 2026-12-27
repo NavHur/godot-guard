@@ -9,7 +9,7 @@ use crate::context::Context;
 use crate::function_statement::StatementFormatter;
 use crate::node::Ex;
 use crate::types::FormattedLines;
-use pycompat::{builtins, string};
+use pycompat::builtins;
 
 /// gdtoolkit's `format_code`, given the trees `parser.parse(code, gather_metadata=True)` and
 /// `parser.parse_comments(code)` build. `spaces_for_indent` None indents with tabs.
@@ -21,7 +21,8 @@ pub fn format_code(
     comment_parse_tree: &Tree,
 ) -> String {
     let mut gdscript_code_lines = vec![""];
-    gdscript_code_lines.extend(string::splitlines(gdscript_code));
+    // The lexer counts lines at `\n` alone, as `lines` does and Python's `splitlines` does not.
+    gdscript_code_lines.extend(gdscript_code.lines());
     let single_indent_size = spaces_for_indent.unwrap_or(TAB_INDENT_SIZE);
     let single_indent_string = match spaces_for_indent {
         None => "\t".to_owned(),

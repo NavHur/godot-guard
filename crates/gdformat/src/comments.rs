@@ -48,7 +48,7 @@ fn gather_comments_by_prefix(
         .map(|comment| (comment.span.line, comment))
         .collect();
     let mut comments = vec![None];
-    for (line_number, line) in string::splitlines(gdscript_code).into_iter().enumerate() {
+    for (line_number, line) in gdscript_code.lines().enumerate() {
         let comment = line_to_comment_mapping
             .get(&(line_number + 1))
             .filter(|comment| {

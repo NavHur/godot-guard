@@ -3,7 +3,7 @@ use crate::expression::format_concrete_expression;
 use crate::expression_to_str::expression_to_str;
 use crate::node::Ex;
 use crate::types::{FormattedLine, FormattedLines, Outcome};
-use pycompat::{builtins, string};
+use pycompat::builtins;
 
 const STANDALONE_ANNOTATIONS: [&str; 8] = [
     "abstract",
@@ -93,7 +93,8 @@ pub fn prepend_annotations_to_formatted_line<'a>(
 ) -> FormattedLines {
     assert!(!context.annotations.is_empty());
     let annotations = std::mem::take(&mut context.annotations);
-    let whitelineless_line = string::strip(&line_to_prepend_to.1);
+    // Spaces at the end of the line may belong to a multi-line string.
+    let whitelineless_line = line_to_prepend_to.1.trim_start();
     let annotations_string = annotations
         .iter()
         .map(expression_to_str)

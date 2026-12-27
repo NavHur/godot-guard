@@ -107,9 +107,13 @@ fn is_pending_annotation(
     statement_formatter: StatementFormatter,
 ) -> bool {
     let statement = &statements[index];
+    let following = &statements[index + 1..];
+    if following.iter().all(|next| next.is("annotation")) {
+        return false;
+    }
     // Check if this is an abstract annotation followed by an abstract function or class_name
-    let is_abstract_for_statement = statements
-        .get(index + 1)
+    let is_abstract_for_statement = following
+        .first()
         .is_some_and(|next| is_abstract_annotation_for_statement(statement, next));
     is_non_standalone_annotation_at_given_scope(statement, statement_formatter)
         || is_abstract_for_statement
