@@ -183,7 +183,18 @@ fn not_in_op_to_str(_: &Ex) -> String {
 }
 
 fn neg_expr_to_str(e: &Ex) -> String {
-    format!("-{}", str_of(e, 1))
+    let operand = str_of(e, 1);
+    format!("{}{operand}", minus_before(&e.child(1), &operand))
+}
+
+/// The minus for `operand`, which is written as `written`. A minus right before a number is part of it, so
+/// `-2 ** 2` is not `- 2 ** 2`.
+pub(crate) fn minus_before(operand: &Ex, written: &str) -> &'static str {
+    let starts_with_number = written.starts_with(|c: char| c.is_ascii_digit() || c == '.');
+    match starts_with_number && !operand.is_token() {
+        true => "- ",
+        false => "-",
+    }
 }
 
 fn bitw_not_to_str(e: &Ex) -> String {
@@ -359,7 +370,8 @@ fn operator_chain_based_expression_to_str(expression: &Ex) -> String {
 
 fn call_to_str(call: &Ex) -> String {
     let callee = expression_to_str(&call.child(0));
-    format!("{callee}({})", arguments_to_str(&call.children_from(1)))
+    let arguments = arguments_to_str(&call.children_from(1));
+    format!("{callee}({arguments}{})", trailing_comma_of(call))
 }
 
 fn arguments_to_str(arguments: &[Ex]) -> String {
@@ -394,12 +406,14 @@ fn elements_with_trailing_comma(expression: &Ex) -> String {
         .filter(|child| !is_any_comma(child))
         .map(standalone_expression_to_str)
         .collect();
-    let trailing_comma = if has_trailing_comma(expression) {
-        ","
-    } else {
-        ""
-    };
-    format!("{}{trailing_comma}", elements.join(", "))
+    format!("{}{}", elements.join(", "), trailing_comma_of(expression))
+}
+
+fn trailing_comma_of(expression: &Ex) -> &'static str {
+    match has_trailing_comma(expression) {
+        true => ",",
+        false => "",
+    }
 }
 
 fn lambda_to_str(a_lambda: &Ex) -> String {

@@ -22,8 +22,15 @@ pub fn format_block<'a>(
         formatted_lines: FormattedLines::new(),
         surrounding_empty_lines_table,
     };
+    // Annotations after the last other statement have none to wait for.
+    let last_non_annotation_index = statements
+        .iter()
+        .rposition(|statement| !statement.is("annotation"))
+        .unwrap_or(0);
     for (i, statement) in statements.iter().enumerate() {
-        if is_pending_annotation(statements, i, statement_formatter) {
+        if i < last_non_annotation_index
+            && is_pending_annotation(statements, i, statement_formatter)
+        {
             block.collect_annotation(statement, context);
             continue;
         }

@@ -17,11 +17,10 @@ use crate::dot_chain::{
     format_dot_chain_to_multiple_lines, format_lambda_header_to_multiple_lines,
     format_lambda_to_multiple_lines, format_subscription_to_multiple_lines,
 };
-use crate::expression_to_str::expression_to_str;
+use crate::expression_to_str::{expression_to_str, minus_before};
 use crate::lambda_end::{push_after_lambda, unended_lambda};
 use crate::node::Ex;
 use crate::types::FormattedLines;
-use pycompat::string::splitlines;
 
 /// A `handlers` dict value: folds one kind of expression to multiple lines.
 type FoldHandler = for<'a> fn(&Ex<'a>, &ExpressionContext, &Context<'a>) -> FormattedLines;
@@ -166,13 +165,22 @@ fn format_unary_to_multiple_lines<'a>(
     expression_context: &ExpressionContext,
     context: &Context<'a>,
 ) -> FormattedLines {
-    let operator = expression_to_str(&expression.child(0));
-    append_to_expression_context_and_pass(
-        &operator,
-        &expression.child(1),
-        expression_context,
-        context,
-    )
+    let operand = expression.child(1);
+    let mut operator = expression_to_str(&expression.child(0));
+    if operator == "-" {
+        operator = minus_before(&operand, &expression_to_str(&operand)).to_owned();
+    }
+    let mut lines =
+        append_to_expression_context_and_pass(&operator, &operand, expression_context, context);
+    // A folded chain may be put in parentheses, which keep the minus off its number.
+    let before = format!(
+        "{}{}",
+        context.indent_string, expression_context.prefix_string
+    );
+    if lines[0].1.strip_prefix(&before) == Some("- (") {
+        lines[0].1 = format!("{before}-(");
+    }
+    lines
 }
 
 fn format_getattr_to_multiple_lines<'a>(
@@ -224,7 +232,7 @@ fn format_string_to_multiple_lines(
     context: &Context,
 ) -> FormattedLines {
     let long_string = string.child(0);
-    let lines = splitlines(long_string.value());
+    let lines: Vec<&str> = long_string.value().split('\n').collect();
     let mut formatted_lines = vec![(
         Some(expression_context.prefix_line),
         format!(

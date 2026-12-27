@@ -118,6 +118,22 @@ Allowed deviations:
   leaves the next bracket to end the lambda, which Godot cannot parse, and
   writes what follows a lambda into the comment that ends it. The safety check
   allows the added comma.
+- gdformat keeps a space between a minus and the number that starts a longer
+  operand, as in `- 2 ** 2`. gdtoolkit writes `-2 ** 2`, which Godot reads as
+  `(-2) ** 2`.
+- A multi-line string keeps its text. gdtoolkit indents its last line anew
+  before a subscript, drops the spaces at the end of its first line after an
+  annotation, and writes a line break for each character that only Python ends
+  a line at, such as U+2028. Below such a character, it also loses track of
+  which line a comment is on.
+- An annotation with no statement after it stays. gdtoolkit deletes it.
+- A call written on one line keeps its trailing comma, as arrays do, in
+  `f(1,).g(func(): pass)` or `f(1,).x = 2`. gdtoolkit drops it, and its safety
+  check then refuses the script.
+- The tree safety check also compares property bodies and the annotations of a
+  class. gdtoolkit leaves them out, so it accepts the changes above there. The
+  check reads `- 0x10`, and `- 1` in a match pattern, as the number the
+  formatter writes, as gdtoolkit does for `- 1` elsewhere.
 - `check` reports an `Unexpected dedent` at the line that dedents. gdtoolkit's
   error has no line, which 0.4.0 reads as line 1. The text is unchanged.
 - An enum value too long for its line folds. gdtoolkit crashes on it.

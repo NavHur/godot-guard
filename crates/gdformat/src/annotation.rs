@@ -3,7 +3,7 @@ use crate::expression::format_concrete_expression;
 use crate::expression_to_str::expression_to_str;
 use crate::node::Ex;
 use crate::types::{FormattedLine, FormattedLines, Outcome};
-use pycompat::{builtins, string};
+use pycompat::builtins;
 
 const STANDALONE_ANNOTATIONS: [&str; 8] = [
     "abstract",
@@ -93,7 +93,8 @@ pub fn prepend_annotations_to_formatted_line<'a>(
 ) -> FormattedLines {
     assert!(!context.annotations.is_empty());
     let annotations = std::mem::take(&mut context.annotations);
-    let whitelineless_line = string::strip(&line_to_prepend_to.1);
+    // Spaces at the end of the line may belong to a multi-line string.
+    let line_without_leading_whitespace = line_to_prepend_to.1.trim_start();
     let annotations_string = annotations
         .iter()
         .map(expression_to_str)
@@ -101,7 +102,7 @@ pub fn prepend_annotations_to_formatted_line<'a>(
         .join(" ");
     let single_line_length = context.indent as i64
         + builtins::len(&annotations_string)
-        + builtins::len(whitelineless_line);
+        + builtins::len(line_without_leading_whitespace);
     let standalone_comments = annotations_have_standalone_comments(
         &annotations,
         context.standalone_comments,
@@ -109,10 +110,10 @@ pub fn prepend_annotations_to_formatted_line<'a>(
     );
     if !standalone_comments
         && single_line_length <= context.max_line_length
-        && !standalone_formatting_enforced(&annotations, whitelineless_line)
+        && !standalone_formatting_enforced(&annotations, line_without_leading_whitespace)
     {
         let single_line = format!(
-            "{}{annotations_string} {whitelineless_line}",
+            "{}{annotations_string} {line_without_leading_whitespace}",
             context.indent_string
         );
         return vec![(line_to_prepend_to.0, single_line)];
