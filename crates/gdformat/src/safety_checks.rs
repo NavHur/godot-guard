@@ -200,27 +200,36 @@ fn tree_of(data: &'static str, children: Vec<Loose>) -> Loose {
     Loose::Tree { data, children }
 }
 
-fn without_annotations(args: Vec<Loose>) -> Vec<Loose> {
-    args.into_iter()
-        .filter(|arg| {
-            !matches!(
-                arg,
-                Loose::Tree {
-                    data: "annotation" | "property_body_def",
-                    ..
-                }
-            )
+/// The formatter moves an inline property body to the lines below its variable. gdtoolkit leaves out
+/// property bodies and annotations here, and so lets the formatter change them.
+fn with_property_bodies_below(statements: Vec<Loose>) -> Vec<Loose> {
+    statements
+        .into_iter()
+        .flat_map(|mut statement| {
+            let body = take_inline_property_body(&mut statement);
+            std::iter::once(statement).chain(body)
         })
         .collect()
 }
 
-fn asless_actual_neg_expr(tree: &Tree, args: Vec<Loose>) -> Loose {
+fn take_inline_property_body(statement: &mut Loose) -> Option<Loose> {
+    let Loose::Tree { data, children } = statement else {
+        return None;
+    };
+    if *data == "inline_property_body" && !children.is_empty() {
+        return Some(tree_of("property_body_def", std::mem::take(children)));
+    }
+    children.last_mut().and_then(take_inline_property_body)
+}
+
+/// The formatter joins a minus to a number, and the parser reads the two as one number.
+fn negation(tree: &Tree, args: Vec<Loose>) -> Loose {
     match &args[1] {
         Loose::Token {
-            kind: "NUMBER",
+            kind: kind @ ("NUMBER" | "HEX" | "BIN"),
             value,
         } => Loose::Token {
-            kind: "NUMBER",
+            kind,
             value: format!("-{value}"),
         },
         _ => tree_of(tree.data, args),
@@ -261,10 +270,9 @@ fn loosen_tree(tree: &Tree) -> Loose {
         "par_expr" | "par_pattern" | "string" | "rstring" => {
             args.into_iter().next().expect("a tree without its child")
         }
-        "asless_actual_neg_expr" => asless_actual_neg_expr(tree, args),
+        "asless_actual_neg_expr" | "neg_pattern" => negation(tree, args),
         "signal_stmt" => signal_stmt(args),
-        "start" | "class_def" => tree_of(tree.data, without_annotations(args)),
-        "inline_property_body" => tree_of("inline_property_body", Vec::new()),
+        "start" | "class_def" => tree_of(tree.data, with_property_bodies_below(args)),
         data => tree_of(loosened_name(data), args),
     }
 }

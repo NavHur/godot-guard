@@ -73,28 +73,53 @@ fn a_dropped_comment_is_a_violation() {
     );
 }
 
+fn assert_tree_violation(given: &str, formatted: &str) {
+    let trees = parse_code(given).unwrap();
+    let result = check_formatting_safety(given, formatted, 100, &trees, None, parse_code);
+    assert!(
+        matches!(
+            result,
+            Err(SafetyError::Violation(
+                SafetyViolation::TreeInvariantViolation
+            ))
+        ),
+        "{given}: {result:?}"
+    );
+}
+
 /// The formatter adds a comma after a lambda only where no bracket has closed it.
 #[test]
 fn a_comma_after_a_closed_call_or_array_holding_a_lambda_is_a_violation() {
     for closed in ["foo(func(): pass)", "[func(): pass]", "{1: [func(): pass]}"] {
-        let given = format!("var a = [{closed}]\n");
-        let formatted = format!("var a = [{closed},]\n");
-        let result = check_formatting_safety(
-            &given,
-            &formatted,
-            100,
-            &parse_code(&given).unwrap(),
-            None,
-            parse_code,
+        assert_tree_violation(
+            &format!("var a = [{closed}]\n"),
+            &format!("var a = [{closed},]\n"),
         );
-        assert!(
-            matches!(
-                result,
-                Err(SafetyError::Violation(
-                    SafetyViolation::TreeInvariantViolation
-                ))
-            ),
-            "{closed}: {result:?}"
-        );
+    }
+}
+
+/// gdtoolkit compares neither property bodies nor the annotations of a class.
+#[test]
+fn a_change_in_a_property_body_or_an_annotation_is_a_violation() {
+    for (given, formatted) in [
+        (
+            "var x:\n\tget:\n\t\treturn 1\n",
+            "var x:\n\tget:\n\t\treturn 2\n",
+        ),
+        ("var x:\n\tget:\n\t\treturn 1\n", "var x\n"),
+        ("var x: set = f\n", "var x:\n\tset = g\n"),
+        ("var x: set = f, get = g\n", "var x:\n\tset = f\n"),
+        ("var x: set = f\nvar y\n", "var x\nvar y:\n\tset = f\n"),
+        (
+            "@export_range(0, 1) var x = 1\n",
+            "@export_range(0, 2) var x = 1\n",
+        ),
+        (
+            "@export var x = 1\nvar y = 1\n",
+            "var x = 1\n@export var y = 1\n",
+        ),
+        ("class A:\n\tvar x\n\t@export\n", "class A:\n\tvar x\n"),
+    ] {
+        assert_tree_violation(given, formatted);
     }
 }
