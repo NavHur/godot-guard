@@ -40,6 +40,46 @@ fn a_minus_stays_apart_from_the_number_that_starts_its_operand() {
     }
 }
 
+/// The folded layout must keep the minus apart too, whether or not the safety check would catch a change.
+#[test]
+fn a_folded_minus_stays_apart_from_the_number_that_starts_its_operand() {
+    let long = "a".repeat(50);
+    let cases = [
+        (
+            "a power one column too long",
+            22,
+            "var x:\n\tget:\n\t\treturn - 2 ** 2\n".to_owned(),
+            "-(",
+        ),
+        (
+            "a call",
+            100,
+            format!("func f():\n\treturn - 2.5.foo({long}, {long})\n"),
+            "- 2.5.foo(",
+        ),
+        (
+            "a subscript",
+            100,
+            format!("func f():\n\treturn - 2 [{long} + {long}]\n"),
+            "- 2[",
+        ),
+    ];
+    for (name, line_length, source, written) in cases {
+        for safety_checks in [true, false] {
+            let gdformatrc =
+                format!("line_length: {line_length}\nsafety_checks: {safety_checks}\n");
+            let repo = Repo::new(
+                &[("a.gd", &source), ("gdformatrc", &gdformatrc)],
+                Some("rules:\n  analyzer-config: off\n"),
+            );
+            let ran = repo.run(&["format"]);
+            let script = std::fs::read_to_string(repo.path("a.gd")).unwrap();
+            assert_eq!(ran.status, 0, "{name}: {}", ran.stderr);
+            assert!(script.contains(written), "{name}: {script}");
+        }
+    }
+}
+
 #[test]
 fn a_minus_joins_the_number_that_is_its_whole_operand() {
     let (ran, script) = format(

@@ -182,15 +182,19 @@ fn not_in_op_to_str(_: &Ex) -> String {
     "not in".to_owned()
 }
 
-/// A minus right before a number is part of it, so `-2 ** 2` is not `- 2 ** 2`.
 fn neg_expr_to_str(e: &Ex) -> String {
-    let operand = str_of(e, 1);
-    let starts_with_number = operand.starts_with(|c: char| c.is_ascii_digit() || c == '.');
-    let spacing = match starts_with_number && !e.child(1).is_token() {
-        true => " ",
-        false => "",
-    };
-    format!("-{spacing}{operand}")
+    format!("{}{}", minus_to_str(e), str_of(e, 1))
+}
+
+/// A minus right before a number is part of it, so `-2 ** 2` is not `- 2 ** 2`.
+pub(crate) fn minus_to_str(negation: &Ex) -> &'static str {
+    let operand = negation.child(1);
+    let starts_with_number =
+        str_of(negation, 1).starts_with(|c: char| c.is_ascii_digit() || c == '.');
+    match starts_with_number && !operand.is_token() {
+        true => "- ",
+        false => "-",
+    }
 }
 
 fn bitw_not_to_str(e: &Ex) -> String {
@@ -367,8 +371,7 @@ fn operator_chain_based_expression_to_str(expression: &Ex) -> String {
 fn call_to_str(call: &Ex) -> String {
     let callee = expression_to_str(&call.child(0));
     let arguments = arguments_to_str(&call.children_from(1));
-    let trailing_comma = if has_trailing_comma(call) { "," } else { "" };
-    format!("{callee}({arguments}{trailing_comma})")
+    format!("{callee}({arguments}{})", trailing_comma_of(call))
 }
 
 fn arguments_to_str(arguments: &[Ex]) -> String {
@@ -403,12 +406,14 @@ fn elements_with_trailing_comma(expression: &Ex) -> String {
         .filter(|child| !is_any_comma(child))
         .map(standalone_expression_to_str)
         .collect();
-    let trailing_comma = if has_trailing_comma(expression) {
-        ","
-    } else {
-        ""
-    };
-    format!("{}{trailing_comma}", elements.join(", "))
+    format!("{}{}", elements.join(", "), trailing_comma_of(expression))
+}
+
+fn trailing_comma_of(expression: &Ex) -> &'static str {
+    match has_trailing_comma(expression) {
+        true => ",",
+        false => "",
+    }
 }
 
 fn lambda_to_str(a_lambda: &Ex) -> String {
