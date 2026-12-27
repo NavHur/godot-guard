@@ -198,3 +198,31 @@ fn a_real_analyzer_allows_what_the_config_relaxes() {
         assert_eq!(run.status, 0, "{run:?}");
     }
 }
+
+#[test]
+fn a_real_analyzer_loads_in_a_project_that_forbids_inferred_types() {
+    let project = common::strict_project() + "gdscript/warnings/inferred_declaration=2\n";
+    let typed = "extends Node\n\nvar a: int = 1\n";
+    let files = [("project.godot", project.as_str()), ("a.gd", typed)];
+    if let Some(run) = really_analyzed(&files, "") {
+        assert_eq!(run.status, 0, "{run:?}");
+    }
+}
+
+/// An autoload's `quit()` runs after the analyzer's and replaces its exit status.
+#[test]
+fn a_real_analyzer_fails_even_when_an_autoload_quits() {
+    let project = common::strict_project() + "\n[autoload]\n\nBoot=\"*res://boot.gd\"\n";
+    let quits = "extends Node\n\n\nfunc _ready() -> void:\n\tget_tree().quit()\n";
+    let lowered = "[debug]\n\ngdscript/warnings/unused_variable=0\n";
+    let files = [
+        ("project.godot", project.as_str()),
+        ("boot.gd", quits),
+        ("override.cfg", lowered),
+    ];
+    if let Some(run) = really_analyzed(&files, "") {
+        assert_eq!(run.status, 1, "{run:?}");
+        let error = "ERROR: ANALYZER: 1 problem(s)";
+        assert!(run.stdout.contains(error), "{run:?}");
+    }
+}

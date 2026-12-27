@@ -462,12 +462,12 @@ fn record_script_or_subdirectory(
 }
 
 /// Whether the walk enters a directory: not hidden, not a symlink.
-fn enters(entry: &fs::DirEntry, name: &str) -> bool {
+pub(crate) fn enters(entry: &fs::DirEntry, name: &str) -> bool {
     !name.starts_with('.') && !entry.file_type().is_ok_and(|t| t.is_symlink())
 }
 
 /// `path.relative_to(root).as_posix()`, lexically; `.` components drop out as pathlib drops them.
-fn relative_posix(root: &Path, path: &Path) -> String {
+pub(crate) fn relative_posix(root: &Path, path: &Path) -> String {
     let relative = path.strip_prefix(root).unwrap_or(path);
     let parts: Vec<_> = relative
         .components()

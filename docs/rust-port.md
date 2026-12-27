@@ -151,7 +151,16 @@ Allowed deviations:
   `paths` and `exclude` itself, with other matching rules, and skips files whose
   names start with a dot. The Rust script is
   `crates/godot-guard/templates/analyze_scripts.gd`. It also fails when a
-  required warning's effective level is below error.
+  required warning's effective level is below error. It loads in a project that
+  sets `inferred_declaration` to error, where 0.4.0's does not, and prints an
+  `ERROR:` when it finds a problem, because an autoload that quits with status 0
+  replaces the script's own status.
+- The import step also fails while an asset's `.import` file says
+  `valid=false`, and names the asset. Godot writes that line when it cannot
+  import a file, then skips the file without an error, so 0.4.0 fails once and
+  passes from then on. After a failed import the step deletes
+  `.godot/editor/filesystem_cache*`, so that Godot reads every scene again and
+  repeats the errors of a broken one.
 - `run` and the gate's Godot steps also see an `ERROR:` or `WARNING:` printed
   after unfinished output, by the `at:` line that follows it.
 - `gate --staged` in a hook in a linked worktree finds the top of the worktree

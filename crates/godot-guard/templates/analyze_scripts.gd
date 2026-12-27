@@ -5,28 +5,32 @@ extends SceneTree
 ## Run: godot --headless --path . --script analyze_scripts.gd -- --scripts LIST [--at-error NAME,NAME]
 ## LIST holds a JSON array of paths relative to res://. --at-error fails warnings that are effectively lower.
 
-const WARNINGS := "debug/gdscript/warnings/"
-const ERROR := 2
-const EXCLUDE := 0
+const WARNINGS: String = "debug/gdscript/warnings/"
+const ERROR: int = 2
+const EXCLUDE: int = 0
 
 
 func _initialize() -> void:
-	var paths := _listed_scripts(_argument("--scripts"))
-	var problems := 0
+	var paths: Array[String] = _listed_scripts(_argument("--scripts"))
+	var problems: int = 0
 	if paths.is_empty():
 		problems += 1
 		printerr("ANALYZER: no scripts to analyze")
 	if OS.get_cmdline_user_args().has("--at-error"):
 		problems += _report_lowered(_argument("--at-error").split(",", false))
 		problems += _report_ignored(paths)
-	var failed := _count_failed(paths)
+	var failed: int = _count_failed(paths)
 	print("Analyzed %d scripts, %d failed to load." % [paths.size(), failed])
-	quit(1 if failed + problems > 0 else 0)
+	problems += failed
+	if problems > 0:
+		# An autoload that quits later replaces the exit status, but not a printed error.
+		push_error("ANALYZER: %d problem(s)" % problems)
+	quit(1 if problems > 0 else 0)
 
 
 func _argument(name: String) -> String:
-	var arguments := OS.get_cmdline_user_args()
-	var index := arguments.find(name)
+	var arguments: PackedStringArray = OS.get_cmdline_user_args()
+	var index: int = arguments.find(name)
 	return arguments[index + 1] if index >= 0 and index + 1 < arguments.size() else ""
 
 
@@ -39,9 +43,9 @@ func _listed_scripts(list: String) -> Array[String]:
 
 ## Loads each script, printing those that fail; returns how many did.
 func _count_failed(paths: Array[String]) -> int:
-	var failed := 0
+	var failed: int = 0
 	for path: String in paths:
-		var script := load(path) as GDScript
+		var script: GDScript = load(path) as GDScript
 		if script == null or not script.can_instantiate():
 			failed += 1
 			printerr("ANALYZER: failed to load %s" % path)
@@ -50,7 +54,7 @@ func _count_failed(paths: Array[String]) -> int:
 
 ## Prints each required warning below error once feature tags and override.cfg apply; returns how many.
 func _report_lowered(names: PackedStringArray) -> int:
-	var lowered := 0
+	var lowered: int = 0
 	if not ProjectSettings.get_setting_with_override(WARNINGS + "enable"):
 		lowered += 1
 		printerr("ANALYZER: %senable is off: every warning is ignored" % WARNINGS)
@@ -67,10 +71,10 @@ func _report_ignored(paths: Array[String]) -> int:
 	# A Godot without directory_rules ignores addons through its own switch, and warns if the rules are read.
 	if not ProjectSettings.has_setting(WARNINGS + "directory_rules"):
 		return _report_excluded_addons(paths)
-	var rules := _directory_rules()
+	var rules: Dictionary[String, int] = _directory_rules()
 	var reported: Dictionary[String, bool] = {}
 	for path: String in paths:
-		var directory := _deciding_directory(path, rules)
+		var directory: String = _deciding_directory(path, rules)
 		if directory == "" or rules[directory] != EXCLUDE or reported.has(directory):
 			continue
 		reported[directory] = true
@@ -105,7 +109,7 @@ func _directory_rules() -> Dictionary[String, int]:
 
 ## The deepest directory with a rule above `path`, whose rule Godot applies; "" without one.
 func _deciding_directory(path: String, rules: Dictionary[String, int]) -> String:
-	var deciding := ""
+	var deciding: String = ""
 	for directory: String in rules:
 		if path.begins_with(directory) and directory.length() > deciding.length():
 			deciding = directory

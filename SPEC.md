@@ -268,6 +268,12 @@ Run from anywhere inside the repo; the root is the nearest directory holding
     entry: one process with `-- --shard=1/1`. Only a plain string entry, which
     has no `shards` key, passes no argument.
   - The analyzer step loads every scanned script headless, as hexstead's
+  - The import step also fails while any asset's `.import` file says
+    `valid=false`, and says to fix the asset and delete that line. Godot writes
+    it when it cannot import a file, and from then on skips the file, fixed or
+    not, without an error. After a failed import the step deletes
+    `.godot/editor/filesystem_cache*`: Godot otherwise reads a scene again, and
+    repeats its errors, only once the scene has changed.
     `tools/lint_gdscript.gd` does. Ship that script as package data and
     run it without writing into the repository; verify how Godot 4.7.1
     accepts a script outside `res://` (an absolute `--script` path, or a copy

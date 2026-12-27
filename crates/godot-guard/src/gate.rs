@@ -9,6 +9,7 @@ use crate::catalogue::Rule;
 use crate::check::{self, Request};
 use crate::config::{Config, Level, TestScript};
 use crate::error::{Failure, Result};
+use crate::imports;
 use crate::jobs::worker_count;
 use crate::schedule::{Out, Phase, Step, run_steps};
 use crate::scripts::Scripts;
@@ -133,6 +134,7 @@ fn full_steps<'a>(plan: &'a Plan<'a>) -> Vec<Step<'a>> {
     }
     for (name, args) in godot_steps(plan.config, plan.analyzer) {
         steps.push(match name.as_str() {
+            "import" => import_step(plan, args),
             "analyzer" => analyzer_step(plan, args),
             _ => godot_step(plan, name, args),
         });
@@ -153,6 +155,34 @@ fn shell_step<'a>(plan: &'a Plan<'a>, command: &'a str, phase: Phase) -> Step<'a
         run_process(&argv, Some(&plan.config.root), env, echo)
     };
     Step::new(command, phase, Box::new(shell))
+}
+
+/// Godot's import, which also fails while an asset is marked as one Godot could not import, since Godot
+/// prints that only once.
+fn import_step<'a>(plan: &'a Plan<'a>, args: Vec<String>) -> Step<'a> {
+    let step = godot_step(plan, "import".into(), args);
+    let run = step.action;
+    let root = &plan.config.root;
+    let action = move |mut echo: Option<Echo>, env: &Env| {
+        let status = run(echo.as_deref_mut().map(|echo| echo as Echo), env)?;
+        if status != 0 {
+            imports::forget_read_files(root)?;
+        }
+        let failed = imports::failed(root)?;
+        let advice = |asset: &String| {
+            format!(
+                "{asset}: Godot could not import this file and will not try again. Fix it, then delete \
+                 the valid=false line in {asset}.import\n"
+            )
+        };
+        print(echo, &failed.iter().map(advice).collect::<String>())?;
+        Ok(if status != 0 {
+            status
+        } else {
+            i32::from(!failed.is_empty())
+        })
+    };
+    Step::new(step.name, step.phase, Box::new(action))
 }
 
 /// The analyzer over the scripts `check` scans, listed as the step runs so that it covers the ones an
@@ -198,11 +228,17 @@ fn check_step(plan: &Plan, echo: Option<Echo>) -> Result<i32> {
         as_json: false,
     };
     let (status, text) = check::check(config, plan.scope, request, plan.scripts)?;
-    match echo {
-        Some(echo) => echo(&text),
-        None => tools::write_stdout(&text)?,
-    }
+    print(echo, &text)?;
     Ok(status)
+}
+
+/// A step's own text, to where its output goes.
+fn print(echo: Option<Echo>, text: &str) -> Result<()> {
+    match echo {
+        Some(echo) => echo(text),
+        None => tools::write_stdout(text)?,
+    }
+    Ok(())
 }
 
 /// The analyzer script in a temporary directory, for Godot's `--script`.
