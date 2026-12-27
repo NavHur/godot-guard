@@ -42,8 +42,9 @@ hexstead (`PedroNavHur/hexstead`) and wingmen (`PedroNavHur/heavenrest`).
   `complexity_gdscript.py`, `godot_interface.py`, the GDScript parts of
   `long_comments.py`). The complexity scores must match
   `complexity_gdscript.py` exactly on every function of hexstead and wingmen
-  (parity test, below), except for the deviations docs/rust-port.md allows. The interface counts must match `godot_interface.py`, except for the
-  deviations docs/rust-port.md allows.
+  (parity test, below), and the interface counts must match
+  `godot_interface.py`, both except for the deviations docs/rust-port.md
+  allows.
 
 ## Config: `.godot-guard.yml` at the repo root
 
@@ -169,8 +170,8 @@ Run from anywhere inside the repo; the root is the nearest directory holding
   ```
 
   `limits` and `levels` are the effective settings: the defaults with the
-  config file applied. `files` lists the repo-relative scripts actually
-  checked, after the hidden and `exclude` filters. `problems` holds every
+  config file applied. `files` lists the repo-relative scripts checked, after
+  the hidden and `exclude` filters. `problems` holds every
   problem `check` prints, in the same order, including stale, loose, and
   missing baseline entries; `level` is `error` or `warn`, and `message` is the
   text without the `warning: ` prefix and the rule. A complexity problem sits
@@ -210,9 +211,9 @@ Run from anywhere inside the repo; the root is the nearest directory holding
     `PATH: symlinked scripts are not supported; commit the real file`. Full
     scans and file arguments read a symlinked script through its link. A staged
     script whose name is not UTF-8 also fails the gate.
-    The index's content of the selected scripts and the index's baseline (the
-    working tree's baseline when the index has none) are exported to a
-    temporary directory. Only those scripts and the baseline are exported.
+    Only the index's content of the selected scripts and the index's baseline
+    (the working tree's baseline when the index has none) are exported, to a
+    temporary directory.
     Both gdformat and gdlint start config discovery at the original project
     root. All three checks run on the exported files and print repo-relative
     paths. The Resource exclusion's
@@ -237,8 +238,7 @@ Run from anywhere inside the repo; the root is the nearest directory holding
     `/proc/self/cgroup`; `max` means no limit; a quota rounds up to whole
     CPUs). It is never below 1.
   - With 1 job the order and output above hold exactly, streamed. With more,
-    each phase runs on a pool of at most that many workers, and the phases run
-    in order: (1) format, lint, check, and `steps`; (2) import, alone; (3)
+    each phase runs on a pool of at most that many workers, in order: (1) format, lint, check, and `steps`; (2) import, alone; (3)
     analyzer, every test process, `test-commands`, and smoke. Within a phase
     the config order is the schedule. Check runs in a thread.
   - A step in a parallel phase has its output captured and printed as one
@@ -264,10 +264,10 @@ Run from anywhere inside the repo; the root is the nearest directory holding
   - Sharded test entries: `{script: res://..., shards: N}` (N a whole number
     of at least 1) runs N processes, the I-th with `-- --shard=I/N` after its
     `--script` arguments, for I from 1 to N. Each is a step named `tests
-    res://... [I/N]`. Splitting the tests is the runner's job; the runner reads
-    the argument with `OS.get_cmdline_user_args()`. N = 1 is still a sharded
-    entry: one process with `-- --shard=1/1`. Only a plain string entry, which
-    has no `shards` key, passes no argument.
+    res://... [I/N]`. The runner splits the tests, reading the argument with
+    `OS.get_cmdline_user_args()`. N = 1 is still a sharded entry: one process
+    with `-- --shard=1/1`. Only a plain string entry, which has no `shards`
+    key, passes no argument.
   - The import step also fails while any asset's `.import` file says
     `valid=false`, and says to fix the asset and delete that line. Godot writes
     it when it cannot import a file, and from then on skips the file, fixed or
