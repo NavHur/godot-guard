@@ -54,7 +54,8 @@ set to warn or off ([SPEC.md](SPEC.md), "Ratchet baseline").
 
   Each code line (comments stripped; a `#` inside a string, including
   `&""` and `^""` literals and triple-quoted strings, is not a comment) in a
-  matching file is searched for each pattern. String contents are searched. Not baselined: existing hits must be fixed before adoption.
+  matching file is searched for each pattern, written in the syntax of Python's
+  `re`. String contents are searched. Not baselined: existing hits must be fixed before adoption.
   hexstead's `domain-boundary` rule moves here unchanged.
 - **analyzer-config**: `project.godot` sets each GDScript analyzer warning in
   `godot_warnings.REQUIRED` to 2 (error) in its `[debug]` section. The

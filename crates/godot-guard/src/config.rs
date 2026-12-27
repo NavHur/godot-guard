@@ -198,9 +198,23 @@ impl Config {
 
 /// fnmatch globs (`*` crosses `/`), and a bare directory matches everything below it.
 pub fn matches(relative: &str, patterns: &[Pattern]) -> bool {
-    patterns.iter().any(|p| {
-        p.matches(relative) || relative.starts_with(&format!("{}/", p.text.trim_end_matches('/')))
-    })
+    patterns
+        .iter()
+        .any(|p| p.matches(relative) || names_parent(p, relative))
+}
+
+/// Whether `patterns` match everything below a root-relative directory. A glob does when it matches
+/// `DIRECTORY/` with a `*` at its end; `level?` matches that too, but no file below `level`.
+pub fn matches_all_below(directory: &str, patterns: &[Pattern]) -> bool {
+    let below = format!("{directory}/");
+    patterns
+        .iter()
+        .any(|p| (p.text.ends_with('*') && p.matches(&below)) || names_parent(p, &below))
+}
+
+/// Whether the pattern is, as plain text, a directory above `relative`.
+fn names_parent(pattern: &Pattern, relative: &str) -> bool {
+    relative.starts_with(&format!("{}/", pattern.text.trim_end_matches('/')))
 }
 
 /// The nearest directory holding the config, else one holding project.godot.

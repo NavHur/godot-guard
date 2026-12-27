@@ -127,6 +127,8 @@ enum Node {
 
 /// The document in `text`, or None for an empty stream.
 pub fn load(text: &str) -> Result<Option<Value>, YamlError> {
+    // PyYAML skips a byte order mark too.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut events = Events {
         parser: Parser::new_from_str(text),
         last_line: text.matches('\n').count() + 1,

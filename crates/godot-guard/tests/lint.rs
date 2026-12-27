@@ -100,3 +100,13 @@ fn dash_leading_scripts_are_paths_even_when_they_look_like_help() {
     assert_eq!(run.status, 0, "{run:?}");
     assert!(run.stdout.contains("3 files left unchanged"), "{run:?}");
 }
+
+#[test]
+fn a_byte_order_mark_does_not_hide_a_gdlintrcs_first_setting() {
+    let repo = project();
+    repo.write("gdlintrc", "\u{feff}max-line-length: 10\n");
+    let run = repo.run(&["lint"]);
+    assert_eq!(run.status, 1, "{run:?}");
+    let problems = format!("{}{}", run.stdout, run.stderr);
+    assert!(problems.contains("max-line-length"), "{run:?}");
+}

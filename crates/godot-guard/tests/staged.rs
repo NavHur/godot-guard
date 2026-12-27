@@ -411,3 +411,30 @@ fn staged_scripts_come_from_an_external_git_dir() {
         "{run:?}"
     );
 }
+
+// Only Linux file systems take names that are not UTF-8.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_staged_script_whose_name_is_not_utf8_fails_the_gate() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let shim = fast_gate();
+    let write = |name: &[u8]| {
+        let path = shim.repo.root.join(OsStr::from_bytes(name));
+        fs::write(path, "extends Node\nvar a  =  1\n").unwrap();
+        git(&shim.repo.root, &["add", "-A"]);
+    };
+
+    write(b"notes\xff.txt");
+    let run = shim.run(&["gate", "--fast", "--staged"]);
+    assert_eq!(run.status, 0, "{run:?}");
+
+    write(b"bad\xff.gd");
+    let run = shim.run(&["gate", "--fast", "--staged"]);
+    assert_ne!(run.status, 0, "{run:?}");
+    assert!(
+        run.stderr.contains("bad\u{fffd}.gd: invalid utf-8"),
+        "{run:?}"
+    );
+}

@@ -7,7 +7,7 @@ use crate::error::{Failure, Result};
 use crate::fnmatch::Pattern;
 use crate::godot_warnings;
 use crate::yaml::Value;
-use pycompat::{builtins, string};
+use pycompat::{builtins, re, string};
 
 pub const DEFAULT_EXCLUDE: [&str; 2] = ["addons/**", ".godot/**"];
 const TOP_KEYS: [&str; 8] = [
@@ -246,7 +246,7 @@ fn boundary(entry: &Value) -> Result<Boundary> {
     let forbid_list = given(entry, "forbid").unwrap_or(&empty);
     let mut forbid = Vec::new();
     for pattern in string_list(forbid_list, &format!("boundary {name} forbid"))? {
-        let compiled = fancy_regex::Regex::new(&pattern).map_err(|error| {
+        let compiled = fancy_regex::Regex::new(&re::to_rust(&pattern)).map_err(|error| {
             Failure::Config(format!(
                 "{CONFIG_NAME}: boundary {name}: bad pattern {}: {error}",
                 builtins::repr(&pattern)

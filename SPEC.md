@@ -208,7 +208,8 @@ Run from anywhere inside the repo; the root is the nearest directory holding
     working tree, and checks what will be committed. Symlinked scripts are
     not supported in staged mode: each staged one fails the gate (exit 1) with
     `PATH: symlinked scripts are not supported; commit the real file`. Full
-    scans and file arguments read a symlinked script through its link.
+    scans and file arguments read a symlinked script through its link. A staged
+    script whose name is not UTF-8 also fails the gate.
     The index's content of the selected scripts and the index's baseline (the
     working tree's baseline when the index has none) are exported to a
     temporary directory. Only those scripts and the baseline are exported.

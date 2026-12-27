@@ -493,3 +493,11 @@ fn format_keeps_a_scripts_mode_and_the_link_to_it() {
     let mode = fs::metadata(&shared).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o664);
 }
+
+#[test]
+fn a_byte_order_mark_does_not_hide_a_gdformatrcs_first_setting() {
+    let repo = repo(Some("\u{feff}use_spaces: 2\n"));
+    repo.write("a.gd", "func f():\n\tpass\n");
+    assert_eq!(repo.run(&["format"]).status, 0);
+    assert_eq!(script(&repo), "func f():\n  pass\n");
+}

@@ -501,3 +501,9 @@ fn a_boundary_path_outside_the_root_is_an_error() {
         assert!(error.contains("below the project root"), "{error}");
     }
 }
+
+#[test]
+fn a_byte_order_mark_is_skipped() {
+    let config = repo(&[], Some("\u{feff}limits:\n  cognitive: 6\n")).config();
+    assert_eq!(config.limits.cognitive, 6);
+}
