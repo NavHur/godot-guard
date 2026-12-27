@@ -310,3 +310,31 @@ fn a_boundary_path_is_normalized_as_the_other_paths_are() {
         assert!(!boundary_lines(&result).is_empty(), "{path}");
     }
 }
+
+/// Rust's regex syntax has word edges in `\<` and `\>`, and sets in sets.
+#[test]
+fn a_forbidden_pattern_matches_what_python_matches() {
+    let script = "extends Node\n\nvar a := b & c < d\nvar e := f / 2\nvar g := h[a]\n";
+    let cases = [
+        ("[&&|]", &[3][..]),
+        (r"c \< d", &[3]),
+        ("[--9]", &[4]),
+        ("[[:alpha:]] ?&", &[]),
+        ("[[]a", &[5]),
+        (r"h[\[(]", &[5]),
+    ];
+    for (pattern, expected) in cases {
+        let config = format!("boundaries:\n  - {{paths: ['*'], forbid: ['{pattern}']}}\n");
+        let repo = Repo::new(&[("a.gd", script)], Some(&config));
+        let result = analyze_alone(&repo, "a.gd");
+        assert_eq!(boundary_lines(&result), expected, "{pattern}");
+    }
+}
+
+#[test]
+fn a_boundarys_line_numbers_count_newlines_only() {
+    let script = "extends Node\n\nvar page := \"a\u{2028}b\"\nvar scene := Sprite3D.new()\n";
+    let config = "boundaries:\n  - {paths: ['*'], forbid: [Sprite3D]}\n";
+    let repo = Repo::new(&[("a.gd", script)], Some(config));
+    assert_eq!(boundary_lines(&analyze_alone(&repo, "a.gd")), [4]);
+}

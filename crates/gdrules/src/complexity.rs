@@ -317,7 +317,7 @@ impl<'a> Analyzer<'a> {
 
     fn visit_func_def(&mut self, node: &'a Tree) {
         let name = first_name(child_tree(node, 0));
-        self.function(node, name, &node.children[1..]);
+        self.function(node, name, &node.children);
     }
 
     fn visit_property_custom_setter(&mut self, node: &'a Tree) {
@@ -333,11 +333,13 @@ impl<'a> Analyzer<'a> {
     fn visit_lambda(&mut self, node: &'a Tree) {
         let name = first_name(child_tree(node, 0));
         let qualified = self.lambda_name(name);
+        let own_names = match name {
+            ANONYMOUS => Vec::new(),
+            named => vec![named.to_owned()],
+        };
         self.scorer
-            .function(qualified, line(node), end_line(node), vec![name.to_owned()]);
-        for child in &node.children[1..] {
-            self.walk(child);
-        }
+            .function(qualified, line(node), end_line(node), own_names);
+        self.children(node);
         self.scorer.end_function();
     }
 

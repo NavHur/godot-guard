@@ -167,7 +167,8 @@ Allowed deviations:
   itself, because git sets only `GIT_DIR` there. 0.4.0 takes the project's
   directory for the top.
 - `long-comment` does not read strings as comments. 0.4.0 and
-  pedro-best-practices do.
+  pedro-best-practices do. It has no result for a script that does not parse,
+  where 0.4.0 reads the comments anyway.
 - `interface-cap` counts declarations on the parse tree, where 0.4.0 and
   pedro-best-practices match lines of text. It counts one that spans lines or
   shares one, reads no string or comment as code, and has no result for a script
@@ -177,6 +178,19 @@ Allowed deviations:
   variables, and `interface-cap` does not count `@export_storage` ones.
 - `private-export` flags an exported static variable whose name starts with
   `_`. 0.4.0 does not look at static variables.
+- `self-assign` ignores parentheses around the value, which `format` adds to one
+  too long for its line. 0.4.0 stops reporting the line then.
+- A parameter's default value counts toward its function's complexity, and a
+  lambda in one gets its own scores. 0.4.0 skips default values.
+- A call to `get` or `set` in an unnamed lambda is not recursion. 0.4.0 counts
+  it as such, because it reads the name of all three as `<anonymous>`.
+- `analyzer-config` skips `;` comments in `project.godot`. 0.4.0 reads the
+  settings in them.
+- The line numbers of `boundary`, `long-comment`, `analyzer-config` and baseline
+  problems count newlines only. 0.4.0 also counts a form feed and the other
+  characters at which Python's `splitlines` ends a line.
+- A baseline entry that no longer exists is reported on its own line. 0.4.0
+  gives the first line with the same key, which can belong to another rule.
 
 Config files (`.gdlintrc`, `gdformatrc`) are read by one PyYAML 1.1 port in
 `pycompat::yaml`, which refuses merge keys (`<<`) and the tags PyYAML's

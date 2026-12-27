@@ -363,3 +363,19 @@ fn json_reports_the_analyzer_problem() {
         .collect();
     assert_eq!(rules, ["analyzer-config"]);
 }
+
+/// `format` puts parentheses around a value that is too long for its line.
+#[test]
+fn a_self_assignment_is_still_reported_after_format() {
+    let color = "selected_unit_health_label.label_settings.font_color";
+    let source = format!("extends Node\n\n\nfunc refresh() -> void:\n\t{color} = {color}\n");
+    let repo = Repo::new(&[("a.gd", &source)], None);
+    let message = format!("a.gd:5: {color} is assigned to itself (self-assign)");
+    assert!(check(&repo.config(), None).1.contains(&message));
+
+    assert_eq!(repo.run(&["format"]).status, 0);
+    let formatted = std::fs::read_to_string(repo.path("a.gd")).unwrap();
+    assert!(formatted.contains("= (\n"), "{formatted}");
+    let (_, output) = check(&repo.config(), None);
+    assert!(output.contains(&message), "{output}");
+}

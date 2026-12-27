@@ -9,7 +9,7 @@ use crate::config::{BASELINE_NAME, Config, Level};
 use crate::error::{Failure, Result};
 use crate::json::{self, Json};
 use crate::rules::{FileResult, Item, Problem};
-use pycompat::{builtins, string};
+use pycompat::builtins;
 
 /// The limit an item's value is checked against. Counted rules (long-comment, the pattern rules) count
 /// hits, so any is over.
@@ -109,12 +109,13 @@ pub fn write(path: &Path, data: &Data) -> Result<()> {
     fs::write(path, data.dump()).map_err(|e| Failure::crash(path.display(), e))
 }
 
-fn entry_line(text: &str, key: &str) -> usize {
+/// The first line from `start` on that holds `key`, or `start` if none does.
+fn key_line(text: &str, key: &str, start: usize) -> usize {
     let needle = json::quote(key) + ":";
-    string::splitlines(text)
-        .iter()
+    text.lines()
+        .skip(start - 1)
         .position(|line| line.contains(&needle))
-        .map_or(1, |index| index + 1)
+        .map_or(start, |offset| start + offset)
 }
 
 /// Current values by (rule, key), and the paths that failed to parse.
@@ -132,8 +133,7 @@ fn measured(results: &[FileResult]) -> (HashMap<(Rule, &str), usize>, HashSet<&s
     (current, unparsed)
 }
 
-/// A missing entry counts when its file is in the subset and, for a rule measured on the parse tree, when
-/// that file parsed.
+/// A missing entry counts when its file is in the subset and parsed: nothing is measured in one that did not.
 fn in_scope(
     rule: Rule,
     key: &str,
@@ -144,7 +144,7 @@ fn in_scope(
     if subset.is_some_and(|subset| !subset.contains(path)) {
         return false;
     }
-    !(rule.needs_parse() && unparsed.contains(path))
+    !unparsed.contains(path)
 }
 
 /// Compares measured items with their limits and the baseline.
@@ -187,12 +187,7 @@ impl<'a> Judge<'a> {
             .filter(|(_, keys)| !keys.is_empty())
             .map(|(rule, keys)| {
                 let message = format!("Remove all {rule} baseline entries: {} remain.", keys.len());
-                Problem::new(
-                    BASELINE_NAME,
-                    entry_line(&self.text, rule.name()),
-                    message,
-                    *rule,
-                )
+                Problem::new(BASELINE_NAME, self.section_line(*rule), message, *rule)
             })
             .collect()
     }
@@ -267,7 +262,13 @@ impl<'a> Judge<'a> {
             "baseline entry {} no longer exists: remove it with `godot-guard baseline`",
             builtins::repr(key)
         );
-        Problem::new(BASELINE_NAME, entry_line(&self.text, key), message, rule)
+        let line = key_line(&self.text, key, self.section_line(rule));
+        Problem::new(BASELINE_NAME, line, message, rule)
+    }
+
+    /// The line of the rule's entries in the file.
+    fn section_line(&self, rule: Rule) -> usize {
+        key_line(&self.text, rule.name(), 1)
     }
 }
 

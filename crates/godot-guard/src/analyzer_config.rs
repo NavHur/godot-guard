@@ -12,12 +12,12 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::catalogue::Rule;
-use crate::config::{Config, Level, matches};
+use crate::config::{Config, Level, matches_all_below};
 use crate::error::{Failure, Result};
 use crate::godot_warnings::{ERROR, REQUIRED};
 use crate::rules::Problem;
 use crate::selection;
-use pycompat::{builtins, string};
+use pycompat::builtins;
 
 pub const PROJECT: &str = "project.godot";
 
@@ -32,6 +32,9 @@ static DIRECTORY_RULES: LazyLock<Regex> =
     LazyLock::new(|| compile(r"gdscript/warnings/directory_rules\s*=\s*\{([^}]*)\}"));
 static DIRECTORY_ENTRY: LazyLock<Regex> =
     LazyLock::new(|| compile(r#""res://([^"]*)"\s*:\s*(\d+)"#));
+// Strings first, so a `;` inside one does not start a comment.
+static STRING_OR_COMMENT: LazyLock<Regex> =
+    LazyLock::new(|| compile(r#"(?s)("(?:\\.|[^"\\])*")|;[^\n]*"#));
 
 struct Setting {
     line: usize,
@@ -44,7 +47,7 @@ type Finding = (usize, String);
 fn debug_lines(text: &str) -> Vec<(usize, &str)> {
     let mut inside = false;
     let mut found = Vec::new();
-    for (index, line) in string::splitlines(text).into_iter().enumerate() {
+    for (index, line) in text.lines().enumerate() {
         if let Some(header) = SECTION.captures(line) {
             inside = &header[1] == "debug";
         }
@@ -128,7 +131,7 @@ fn entries_off(entries: &str, line: usize, config: &Config) -> Vec<Finding> {
         };
         &entry[2] == "0"
             && selection::overlaps_paths(config, directory)
-            && !matches(&format!("{directory}/"), &config.exclude)
+            && !matches_all_below(directory, &config.exclude)
     };
     DIRECTORY_ENTRY
         .captures_iter(entries)
@@ -189,6 +192,7 @@ pub fn problems(config: &Config) -> Result<Vec<Problem>> {
         return Ok(Vec::new());
     }
     let text = builtins::read_text_replace(&path).map_err(|e| Failure::crash(path.display(), e))?;
+    let text = STRING_OR_COMMENT.replace_all(&text, "$1");
     let lines = debug_lines(&text);
     let header = lines.first().map_or(1, |(number, _)| *number);
     let mut found = findings(&read_settings(&lines), &config.relaxed_warnings, header);

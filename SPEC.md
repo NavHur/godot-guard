@@ -268,13 +268,13 @@ Run from anywhere inside the repo; the root is the nearest directory holding
     the argument with `OS.get_cmdline_user_args()`. N = 1 is still a sharded
     entry: one process with `-- --shard=1/1`. Only a plain string entry, which
     has no `shards` key, passes no argument.
-  - The analyzer step loads every scanned script headless, as hexstead's
   - The import step also fails while any asset's `.import` file says
     `valid=false`, and says to fix the asset and delete that line. Godot writes
     it when it cannot import a file, and from then on skips the file, fixed or
     not, without an error. After a failed import the step deletes
     `.godot/editor/filesystem_cache*`: Godot otherwise reads a scene again, and
     repeats its errors, only once the scene has changed.
+  - The analyzer step loads every scanned script headless, as hexstead's
     `tools/lint_gdscript.gd` does. Ship that script as package data and
     run it without writing into the repository; verify how Godot 4.7.1
     accepts a script outside `res://` (an absolute `--script` path, or a copy
@@ -290,7 +290,8 @@ Run from anywhere inside the repo; the root is the nearest directory holding
   overwrite an existing file; print what it skipped.
 - `godot-guard complexity --json FILE...`: the complexity scores pedro-best-practices
   reads, byte for byte what its `complexity_gdscript.py` prints except for the
-  names (godot-guard's, as in [RULES.md](RULES.md)). Ignores the config,
+  names (godot-guard's) and the scores of parameter defaults, both as in
+  [RULES.md](RULES.md). Ignores the config,
   excludes, and baseline, and needs no root: it scores exactly the given files,
   which may be anywhere. One compact JSON object (`json.dumps`, no trailing
   newline) keyed by each path as given, in argument order (a repeated path
