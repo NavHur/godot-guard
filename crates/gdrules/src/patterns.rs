@@ -241,6 +241,14 @@ pub fn same(a: &Node, b: &Node) -> bool {
     }
 }
 
+/// What the parentheses around `node`, if any, hold.
+fn without_parentheses(mut node: &Node) -> &Node {
+    while let Some(group) = node.as_tree().filter(|tree| tree.data == "par_expr") {
+        node = &group.children[0];
+    }
+    node
+}
+
 pub fn self_assigns(tree: &Tree) -> Vec<Hit> {
     let mut found = Vec::new();
     for node in tree
@@ -251,7 +259,7 @@ pub fn self_assigns(tree: &Tree) -> Vec<Hit> {
             continue;
         };
         let assigns = operator.as_token().is_some_and(|token| token.value == "=");
-        if assigns && same(target, value) {
+        if assigns && same(target, without_parentheses(value)) {
             found.push((
                 line(node),
                 format!("{} is assigned to itself", source_text(target)),

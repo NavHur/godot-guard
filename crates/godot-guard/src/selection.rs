@@ -7,9 +7,9 @@ use std::fmt;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-use crate::config::{CONFIG_NAME, Config, matches};
+use crate::config::{CONFIG_NAME, Config, matches, matches_all_below};
 use crate::error::{Failure, Result};
-use crate::tools::git;
+use crate::tools::{git, git_bytes};
 use pycompat::builtins;
 
 const SYMLINK_MODE: &str = "120000";
@@ -229,13 +229,18 @@ fn skip_reason(config: &Config, relative: &str, is_dir: bool) -> Option<&'static
     if hidden(&probe) {
         return Some("hidden directories are not scanned");
     }
-    matches(&probe, &config.exclude).then_some("it matches exclude")
+    let excluded = if is_dir {
+        matches_all_below(relative, &config.exclude)
+    } else {
+        matches(relative, &config.exclude)
+    };
+    excluded.then_some("it matches exclude")
 }
 
 /// Scanned scripts added, copied, modified, renamed, or retyped in the index, relative to the root;
 /// the symlinks among them apart.
 fn staged(config: &Config) -> Result<Scope> {
-    let names = git(
+    let names = git_bytes(
         config,
         &[
             "diff",
@@ -248,9 +253,9 @@ fn staged(config: &Config) -> Result<Scope> {
         None,
     )?;
     let scanned: Vec<&str> = names
-        .split('\0')
-        .filter(|name| is_scanned(config, name))
-        .collect();
+        .split(|&byte| byte == 0)
+        .filter_map(|name| scanned_name(config, name))
+        .collect::<Result<_>>()?;
     if scanned.is_empty() {
         return Ok(Scope::new(Vec::new(), Extent::Staged));
     }
@@ -276,6 +281,13 @@ fn staged(config: &Config) -> Result<Scope> {
     let mut scope = Scope::new(owned(paths), Extent::Staged);
     scope.links = owned(links);
     Ok(scope)
+}
+
+/// A name git printed, if the config scans it. One that is not UTF-8 fails, since nothing can read its script.
+fn scanned_name<'a>(config: &Config, name: &'a [u8]) -> Option<Result<&'a str>> {
+    let shown = String::from_utf8_lossy(name);
+    is_scanned(config, &shown)
+        .then(|| str::from_utf8(name).map_err(|error| Failure::crash(shown, error)))
 }
 
 /// Whether a root-relative path is a script outside hidden directories, before `paths` and `exclude`.
@@ -462,12 +474,12 @@ fn record_script_or_subdirectory(
 }
 
 /// Whether the walk enters a directory: not hidden, not a symlink.
-fn enters(entry: &fs::DirEntry, name: &str) -> bool {
+pub(crate) fn enters(entry: &fs::DirEntry, name: &str) -> bool {
     !name.starts_with('.') && !entry.file_type().is_ok_and(|t| t.is_symlink())
 }
 
 /// `path.relative_to(root).as_posix()`, lexically; `.` components drop out as pathlib drops them.
-fn relative_posix(root: &Path, path: &Path) -> String {
+pub(crate) fn relative_posix(root: &Path, path: &Path) -> String {
     let relative = path.strip_prefix(root).unwrap_or(path);
     let parts: Vec<_> = relative
         .components()

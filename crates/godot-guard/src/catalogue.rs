@@ -21,19 +21,11 @@ enum Key {
     File,
 }
 
-/// What a baselined rule measures: a file that fails to parse has no tree item.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Source {
-    Tree,
-    Text,
-}
-
 #[derive(Clone, Copy)]
 struct Measure {
     /// None: the rule counts hits, so any is over.
     limit: Option<Limit>,
     key: Key,
-    source: Source,
 }
 
 #[derive(Clone, Copy)]
@@ -47,12 +39,12 @@ struct Facts {
     measure: Option<Measure>,
 }
 
-const fn measured(name: &'static str, limit: Option<Limit>, key: Key, source: Source) -> Facts {
+const fn measured(name: &'static str, limit: Option<Limit>, key: Key) -> Facts {
     Facts {
         name,
         level: Some(Level::Error),
         advisory: false,
-        measure: Some(Measure { limit, key, source }),
+        measure: Some(Measure { limit, key }),
     }
 }
 
@@ -80,21 +72,14 @@ const FIXED: [Facts; 8] = [
         "cognitive-complexity",
         Some(Limit::Cognitive),
         Key::Function,
-        Source::Tree,
     ),
     measured(
         "cyclomatic-complexity",
         Some(Limit::Cyclomatic),
         Key::Function,
-        Source::Tree,
     ),
-    measured("long-comment", None, Key::File, Source::Text),
-    measured(
-        "interface-cap",
-        Some(Limit::Inputs),
-        Key::File,
-        Source::Tree,
-    ),
+    measured("long-comment", None, Key::File),
+    measured("interface-cap", Some(Limit::Inputs), Key::File),
     reported("nested-ternary", Some(Level::Warn)),
     reported("analyzer-config", Some(Level::Error)),
     reported("boundary", None),
@@ -114,8 +99,7 @@ const fn catalogue() -> [Facts; SIZE] {
     }
     let mut counted = 0;
     while counted < COUNTED.len() {
-        table[FIRST_COUNTED + counted] =
-            measured(COUNTED[counted].0, None, Key::File, Source::Tree);
+        table[FIRST_COUNTED + counted] = measured(COUNTED[counted].0, None, Key::File);
         counted += 1;
     }
     let mut warned = 0;
@@ -183,13 +167,6 @@ impl Rule {
     /// The limit a baselined rule's value is checked against; None counts hits, so any is over.
     pub fn limit(self) -> Option<Limit> {
         self.facts().measure?.limit
-    }
-
-    /// Whether a baselined rule is measured on the parse tree, so a file that fails to parse has no item.
-    pub fn needs_parse(self) -> bool {
-        self.facts()
-            .measure
-            .is_some_and(|measure| measure.source == Source::Tree)
     }
 
     fn key(self) -> Option<Key> {
@@ -285,11 +262,10 @@ mod tests {
     }
 
     #[test]
-    fn every_counted_pattern_rule_counts_its_noun_per_parsed_file() {
+    fn every_counted_pattern_rule_counts_its_noun_per_file() {
         for (name, noun) in COUNTED {
             let rule = Rule::named(name).expect("a counted rule is in the catalogue");
             assert!(Rule::counted().any(|counted| counted == (rule, noun)));
-            assert!(rule.needs_parse());
             assert_eq!((rule.limit(), rule.item_path("a::b.gd")), (None, "a::b.gd"));
         }
     }

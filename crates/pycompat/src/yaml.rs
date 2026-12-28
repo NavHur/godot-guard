@@ -46,6 +46,8 @@ fn error<T>(message: impl Into<String>) -> Result<T, YamlError> {
 
 /// The single document in `text`, or None for an empty stream, as `yaml.load` returns it.
 pub fn load(text: &str) -> Result<Option<Value>, YamlError> {
+    // PyYAML skips a byte order mark too.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut builder = Builder::default();
     let mut documents = Vec::new();
     for event in Parser::new_from_str(text) {

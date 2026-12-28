@@ -108,7 +108,7 @@ pub fn long_comments(source: &str, cap: i64) -> Vec<Comment> {
         TokenKind::Comment => token.to_owned(),
         TokenKind::Text => token.replace('#', " "),
     });
-    let lines = string::splitlines(&source);
+    let lines: Vec<&str> = source.lines().collect();
     let comments = comment_runs(&lines);
     let first_code = first_code_line(&lines, &comments);
     comments

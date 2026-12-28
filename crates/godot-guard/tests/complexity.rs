@@ -121,3 +121,52 @@ fn json_and_files_are_required() {
         );
     }
 }
+
+/// Each function's name and its (cognitive, cyclomatic).
+fn scores(source: &str) -> Vec<(String, Option<u64>, u64)> {
+    let run = bare(&[("a.gd", source)]).run(&["complexity", "--json", "a.gd"]);
+    let report: Value = serde_json::from_str(&run.stdout).unwrap();
+    let functions = report["a.gd"].as_array();
+    functions
+        .unwrap_or_else(|| panic!("a.gd should parse: {report}"))
+        .iter()
+        .map(|function| {
+            (
+                function["name"].as_str().unwrap().to_owned(),
+                function["cognitive"].as_u64(),
+                function["cyclomatic"].as_u64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_parameters_default_counts_like_code_in_the_body() {
+    let lambda = "func(a: Node2D) -> bool:\n\t\tif a.visible:\n\t\t\tif a.z_index > 0:\n\t\t\t\treturn true\n\t\treturn false";
+    let in_body =
+        format!("func pick(units: Array) -> void:\n\tvar test := {lambda}\n\tunits.filter(test)\n");
+    let in_default = format!(
+        "func pick(\n\tunits: Array,\n\ttest: Callable = {lambda}\n) -> void:\n\tunits.filter(test)\n"
+    );
+    let expected = [
+        ("pick".to_owned(), Some(5), 1),
+        ("pick.<lambda#1>".to_owned(), None, 3),
+    ];
+    assert_eq!(scores(&in_body), expected);
+    assert_eq!(scores(&in_default), expected);
+
+    let ternary = "func f(x: int = 1 if OS.is_debug_build() else 2) -> void:\n\tpass\n";
+    assert_eq!(scores(ternary), [("f".to_owned(), Some(1), 2)]);
+    let in_lambda = format!("var a := {}", ternary.replacen("func f(", "func(", 1));
+    assert_eq!(scores(&in_lambda), [("<lambda#1>".to_owned(), Some(1), 2)]);
+}
+
+#[test]
+fn reading_a_property_in_an_unnamed_lambda_is_not_recursion() {
+    for call in ["get(\"speed\")", "set(\"speed\", 1)", "self.get(\"speed\")"] {
+        let source = format!("func reader() -> Callable:\n\treturn func(): return {call}\n");
+        assert_eq!(scores(&source)[0].1, Some(0), "{call}");
+    }
+    let named = "func outer() -> void:\n\tvar f := func again(): again()\n\tf.call()\n";
+    assert_eq!(scores(named)[0].1, Some(1));
+}

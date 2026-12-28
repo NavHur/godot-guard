@@ -223,3 +223,27 @@ fn a_configured_directory_without_scripts_is_valid() {
     let scope = resolve(&repo.config(), Selection::Files(&[])).unwrap();
     assert_eq!(scope.scripts, Vec::<String>::new());
 }
+
+/// `level?` and `level[!s]` match the text `level/`, as fnmatch's `?` and sets match any character.
+#[test]
+fn a_directory_is_skipped_only_when_the_pattern_matches_what_is_below_it() {
+    let files = ["level/boss.gd", "levels/one.gd", "ui.gd"].map(|name| (name, CLEAN));
+    let everything: &[&str] = &["level/boss.gd", "levels/one.gd", "ui.gd"];
+    let cases = [
+        ("level?", everything),
+        ("level[!s]", everything),
+        ("level*", &["ui.gd"]),
+        ("level/*", &["levels/one.gd", "ui.gd"]),
+        ("level/?*", &["levels/one.gd", "ui.gd"]),
+        ("level", &["levels/one.gd", "ui.gd"]),
+        ("level?/*", &["level/boss.gd", "ui.gd"]),
+    ];
+    for (pattern, expected) in cases {
+        let config = format!("paths: [.]\nexclude: ['{pattern}']\n");
+        let repo = Repo::new(&files, Some(&config));
+        let all = resolve(&repo.config(), Selection::Files(&[])).unwrap();
+        assert_eq!(all.scripts, expected, "{pattern}");
+        let named = arguments(&repo, &["level", "levels", "ui.gd"]);
+        assert_eq!(named.scripts, expected, "{pattern}");
+    }
+}

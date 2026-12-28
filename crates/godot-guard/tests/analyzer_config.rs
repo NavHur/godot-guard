@@ -250,3 +250,27 @@ fn a_directory_rule_is_reported_only_under_a_configured_path() {
         assert_eq!(found.len(), count, "{directory}");
     }
 }
+
+#[test]
+fn a_directory_rule_is_reported_when_the_exclude_matches_only_the_directorys_name() {
+    let text = project(&[r#"gdscript/warnings/directory_rules={"res://scripts": 0}"#]);
+    assert_eq!(problems(&text, Some("exclude: ['script?']\n")).len(), 1);
+    assert!(problems(&text, Some("exclude: ['script*']\n")).is_empty());
+}
+
+#[test]
+fn a_comment_is_not_a_setting() {
+    let commented_out = project(&[r#";gdscript/warnings/directory_rules={"res://scripts": 0}"#]);
+    assert!(problems(&commented_out, None).is_empty());
+    let trailing = strict_project().replacen("=2\n", "=2 ; keep\n", 1);
+    assert!(problems(&trailing, None).is_empty());
+    let header = strict_project().replacen("[debug]\n", "[debug] ; strict\n", 1);
+    assert!(problems(&header, None).is_empty());
+}
+
+#[test]
+fn a_semicolon_in_a_string_starts_no_comment() {
+    let text = project(&[r#"gdscript/warnings/directory_rules={"res://a;b": 0}"#]);
+    let message = one(&text).message;
+    assert!(message.contains("under res://a;b;"), "{message}");
+}

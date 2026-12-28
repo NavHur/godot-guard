@@ -53,3 +53,13 @@ fn hash_lines_inside_a_string_are_not_comments() {
         .collect();
     assert_eq!(lines, [6]);
 }
+
+#[test]
+fn line_numbers_count_newlines_only() {
+    let source = "var page := \"a\u{2028}b\x0c\u{85}\"\n# one\n# two\n# three\n";
+    let lines: Vec<usize> = comments::long_comments(source, 2)
+        .iter()
+        .map(|c| c.line)
+        .collect();
+    assert_eq!(lines, [2]);
+}

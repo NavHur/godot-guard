@@ -42,7 +42,7 @@ total, and don't claim the shards' time as godot-guard's.
 | `gdformat` | `gdtoolkit/formatter` | Byte-identical output; same `--check` verdict and exit status |
 | `gdlint` | `gdtoolkit/linter`, `.gdlintrc` | Same problems, same order, same text, same exit status |
 | `gdrules` | godot-guard's `complexity.py`, `patterns.py`, and what `interface.py` counts | Same scores and pattern hits as 0.4.0 |
-| `pycompat` | The Python both tools rely on: built-ins (`repr`, text-mode `open`), `str` methods, `os.path.join` and `strerror`, gdtoolkit's `find_gd_files_from_paths`, PyYAML's `yaml.Loader` | What that Python does |
+| `pycompat` | The Python both tools rely on: built-ins (`repr`, text-mode `open`), `str` methods, `re` syntax, `os.path.join` and `strerror`, gdtoolkit's `find_gd_files_from_paths`, PyYAML's `yaml.Loader` | What that Python does |
 | `godot-guard` | `src/godot_guard/*` | Same stdout, exit status, JSON output, baseline file, and Godot invocations |
 
 The tree is `gdscript::Tree`: lark's shape, rule and token names as lark
@@ -167,14 +167,29 @@ Allowed deviations:
   `paths` and `exclude` itself, with other matching rules, and skips files whose
   names start with a dot. The Rust script is
   `crates/godot-guard/templates/analyze_scripts.gd`. It also fails when a
-  required warning's effective level is below error.
+  required warning's effective level is below error. It loads in a project that
+  sets `inferred_declaration` to error, where 0.4.0's does not, and prints an
+  `ERROR:` when it finds a problem, because an autoload that quits with status 0
+  replaces the script's own status.
+- The import step also fails while an asset's `.import` file says
+  `valid=false`, and names the asset. Godot writes that line when it cannot
+  import a file, then skips the file without an error, so 0.4.0 fails once and
+  passes from then on. It reads the assets Godot scans: through symlinked
+  directories, but not hidden files and directories, directories holding
+  `.gdignore` or a nested `project.godot`, or assets that are gone. After a
+  failed import the step deletes `filesystem_cache` and its version number in
+  `.godot/editor` and `godot/editor`, so that Godot reads every scene again and
+  repeats the errors of a broken one.
+- A `boundary` pattern with a `\N{name}` escape is a config error. 0.4.0
+  matches the named character.
 - `run` and the gate's Godot steps also see an `ERROR:` or `WARNING:` printed
   after unfinished output, by the `at:` line that follows it.
 - `gate --staged` in a hook in a linked worktree finds the top of the worktree
   itself, because git sets only `GIT_DIR` there. 0.4.0 takes the project's
   directory for the top.
 - `long-comment` does not read strings as comments. 0.4.0 and
-  pedro-best-practices do.
+  pedro-best-practices do. It has no result for a script that does not parse,
+  where 0.4.0 reads the comments anyway.
 - `interface-cap` counts declarations on the parse tree, where 0.4.0 and
   pedro-best-practices match lines of text. It counts one that spans lines or
   shares one, reads no string or comment as code, and has no result for a script
@@ -184,6 +199,19 @@ Allowed deviations:
   variables, and `interface-cap` does not count `@export_storage` ones.
 - `private-export` flags an exported static variable whose name starts with
   `_`. 0.4.0 does not look at static variables.
+- `self-assign` ignores parentheses around the value, which `format` adds to one
+  too long for its line. 0.4.0 stops reporting the line then.
+- A parameter's default value counts toward its function's complexity, and a
+  lambda in one gets its own scores. 0.4.0 skips default values.
+- A call to `get` or `set` in an unnamed lambda is not recursion. 0.4.0 counts
+  it as such, because it reads the name of all three as `<anonymous>`.
+- `analyzer-config` skips `;` comments in `project.godot`. 0.4.0 reads the
+  settings in them.
+- The line numbers of `boundary`, `long-comment`, `analyzer-config` and baseline
+  problems count newlines only. 0.4.0 also counts a form feed and the other
+  characters at which Python's `splitlines` ends a line.
+- A baseline entry that no longer exists is reported on its own line. 0.4.0
+  gives the first line with the same key, which can belong to another rule.
 
 Config files (`.gdlintrc`, `gdformatrc`) are read by one PyYAML 1.1 port in
 `pycompat::yaml`, which refuses merge keys (`<<`) and the tags PyYAML's

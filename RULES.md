@@ -13,8 +13,9 @@ set to warn or off ([SPEC.md](SPEC.md), "Ratchet baseline").
 
 - **cognitive-complexity / cyclomatic-complexity**: per function, scored as in
   `complexity_gdscript.py` (SonarSource cognitive v1.7, ESLint classic
-  cyclomatic). Nested lambdas fold into the enclosing function for cognitive,
-  score their own cyclomatic. Key: `path::Qualified.name`, unique per
+  cyclomatic). A parameter's default value counts like code in the body, which
+  the original skips. Nested lambdas fold into the enclosing function for
+  cognitive, score their own cyclomatic. Key: `path::Qualified.name`, unique per
   function. Names join with `.` only: inner classes (`Inner.method`),
   property accessors (`speed.set`, `speed.get`), and lambdas, which take the
   enclosing function's name and an ordinal among its anonymous lambdas
@@ -30,8 +31,9 @@ set to warn or off ([SPEC.md](SPEC.md), "Ratchet baseline").
   `gdlint:`/`warning_ignore`/`region` directives). Match hexstead's
   `tools/check_gdscript.py` and pedro-best-practices `long_comments.py`;
   where they disagree, follow `long_comments.py`, except for the deviations
-  docs/rust-port.md allows. Key: `path` (the count of
-  long comments in the file).
+  docs/rust-port.md allows. A script that does not parse gets no
+  `long-comment` result, and keeps its baseline entry. Key: `path` (the count
+  of long comments in the file).
 - **interface-cap**: top-level `@export` vars (not group/subgroup/category,
   `@export_storage`, or `@export_tool_button`), `signal`s, and parameters of
   `_init`, `setup`, `configure`, counted on the parse tree. Scripts whose
@@ -54,7 +56,8 @@ set to warn or off ([SPEC.md](SPEC.md), "Ratchet baseline").
 
   Each code line (comments stripped; a `#` inside a string, including
   `&""` and `^""` literals and triple-quoted strings, is not a comment) in a
-  matching file is searched for each pattern. String contents are searched. Not baselined: existing hits must be fixed before adoption.
+  matching file is searched for each pattern, written in the syntax of Python's
+  `re`, except `\N{name}`. String contents are searched. Not baselined: existing hits must be fixed before adoption.
   hexstead's `domain-boundary` rule moves here unchanged.
 - **analyzer-config**: `project.godot` sets each GDScript analyzer warning in
   `godot_warnings.REQUIRED` to 2 (error) in its `[debug]` section. The
@@ -74,7 +77,7 @@ set to warn or off ([SPEC.md](SPEC.md), "Ratchet baseline").
   `relaxed-warnings` names warnings it skips; a name outside the set is a
   config error. It runs only when `check` covers the whole project, never on
   named files or the staged gate, and is never baselined. It reads the file's
-  text; at error, the gate's analyzer step also checks the levels Godot ends up
+  text without its `;` comments; at error, the gate's analyzer step also checks the levels Godot ends up
   with after feature tags, `override.cfg` and its own directory rules.
 
 ### Pattern rules
@@ -105,7 +108,8 @@ its own line. A file that fails to parse keeps its entries.
   storage variable, so a private name is its purpose; a tool button runs editor
   code, and a parent sets no value through it.
 - **self-assign**: `x = x`, the two sides equal as parse trees (`self.a =
-  self.a` too). Compound assignment (`x += x`) passes.
+  self.a` too), with or without parentheses around the value. Compound
+  assignment (`x += x`) passes.
 - **per-frame-allocation**: an array or dictionary literal or a `.new()` call
   in a frame function. Advisory: a warning, never
   baselined, never a failure; `error` is a config error.

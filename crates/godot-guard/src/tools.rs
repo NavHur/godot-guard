@@ -491,8 +491,13 @@ pub(crate) fn git_failed(args: &[&str], stderr: &[u8]) -> Failure {
     ))
 }
 
-/// git's stdout; a failed git is a crash, as 0.4.0's `check=True` is.
+/// git's stdout as text, with what is not UTF-8 replaced.
 pub(crate) fn git(config: &Config, args: &[&str], stdin: Option<&str>) -> Result<String> {
+    git_bytes(config, args, stdin).map(|output| String::from_utf8_lossy(&output).into_owned())
+}
+
+/// git's stdout; a failed git is a crash, as 0.4.0's `check=True` is.
+pub(crate) fn git_bytes(config: &Config, args: &[&str], stdin: Option<&str>) -> Result<Vec<u8>> {
     let mut command = Command::new("git");
     if let Some(top) = hook_work_tree(&config.root)? {
         command.env("GIT_WORK_TREE", top);
@@ -520,5 +525,5 @@ pub(crate) fn git(config: &Config, args: &[&str], stdin: Option<&str>) -> Result
     if !output.status.success() {
         return Err(git_failed(args, &output.stderr));
     }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    Ok(output.stdout)
 }

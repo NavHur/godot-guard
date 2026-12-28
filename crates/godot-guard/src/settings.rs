@@ -7,7 +7,7 @@ use crate::error::{Failure, Result};
 use crate::fnmatch::Pattern;
 use crate::godot_warnings;
 use crate::yaml::Value;
-use pycompat::{builtins, string};
+use pycompat::{builtins, re, string};
 
 pub const DEFAULT_EXCLUDE: [&str; 2] = ["addons/**", ".godot/**"];
 const TOP_KEYS: [&str; 8] = [
@@ -231,6 +231,17 @@ fn glob(text: &str, setting: &str) -> Result<Pattern> {
     })
 }
 
+fn forbidden_pattern(boundary: &str, pattern: &str) -> Result<fancy_regex::Regex> {
+    let bad = |error: String| {
+        Failure::Config(format!(
+            "{CONFIG_NAME}: boundary {boundary}: bad pattern {}: {error}",
+            builtins::repr(pattern)
+        ))
+    };
+    let rust = re::to_rust(pattern).map_err(|error| bad(error.into()))?;
+    fancy_regex::Regex::new(&rust).map_err(|error| bad(error.to_string()))
+}
+
 fn boundary(entry: &Value) -> Result<Boundary> {
     let Value::Map(entry) = entry else {
         return Err(fail("each boundary must be a mapping"));
@@ -246,13 +257,7 @@ fn boundary(entry: &Value) -> Result<Boundary> {
     let forbid_list = given(entry, "forbid").unwrap_or(&empty);
     let mut forbid = Vec::new();
     for pattern in string_list(forbid_list, &format!("boundary {name} forbid"))? {
-        let compiled = fancy_regex::Regex::new(&pattern).map_err(|error| {
-            Failure::Config(format!(
-                "{CONFIG_NAME}: boundary {name}: bad pattern {}: {error}",
-                builtins::repr(&pattern)
-            ))
-        })?;
-        forbid.push(compiled);
+        forbid.push(forbidden_pattern(&name, &pattern)?);
     }
     let paths = string_list(
         given(entry, "paths").unwrap_or(&empty),

@@ -20,7 +20,6 @@ use crate::error::{Failure, Result};
 use crate::parse::Parsed;
 use crate::resource_map::ResourceMap;
 use crate::scripts::Scripts;
-use pycompat::string;
 
 /// What a rule found. Its level comes from the rule's setting when `check` reports it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -234,7 +233,7 @@ fn comment_item(config: &Config, path: &str, source: &str) -> Item {
 
 fn boundary_problems(config: &Config, path: &str, source: &str) -> Result<Vec<Problem>> {
     let stripped = comments::strip_comments(source);
-    let lines = string::splitlines(&stripped);
+    let lines: Vec<&str> = stripped.lines().collect();
     let mut problems = Vec::new();
     for entry in config
         .boundaries
@@ -296,7 +295,9 @@ fn analyze_one(
         parsed: true,
     };
     tree_rules(&mut result, parsed);
-    result.items.push(comment_item(config, path, source));
+    if result.parsed {
+        result.items.push(comment_item(config, path, source));
+    }
     result
         .problems
         .extend(boundary_problems(config, path, source)?);

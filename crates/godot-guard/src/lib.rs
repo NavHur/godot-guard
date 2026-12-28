@@ -13,6 +13,7 @@ pub mod error;
 pub mod fnmatch;
 pub mod gate;
 pub mod godot_warnings;
+pub mod imports;
 pub mod jobs;
 pub mod json;
 pub mod parse;
