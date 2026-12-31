@@ -46,7 +46,7 @@ jobs:
 
       # Run extra checks in the required 3.13 leg; 3.9 only tests compatibility.
       # File size against the base, and every tracked function's complexity (scope: tree).
-      - uses: NavHur/actions/checks@953f504f78b85bf5c1dd51979f0ec98f827d0dd9 # v1.0.19
+      - uses: NavHur/actions/checks@6aa11bdbd2eab8d99adafbce456963dc1587ee6e # v1.0.48
         if: matrix.python-version == '3.13' && (success() || failure())
         with:
           scope: tree
