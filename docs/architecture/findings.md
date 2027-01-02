@@ -1,8 +1,25 @@
 # godot-guard architecture findings
 
-Reviewed 2026-12-26 on main at `b5007a5d78a70e046914240cdbc8216c31812bb5`.
+Reviewed 2027-01-02 on main at `243eef280808fa5e65e7fd3146197ba0225aa6e1`.
+
+## New on 2027-01-02
+
+- **Keep each Baseline entry’s line with its value (Strong, open).**
+  A missing function can send the reader to the wrong rule. In
+  `crates/godot-guard/src/baseline.rs`, `Judge::new` reads the file for line
+  numbers and `load` reads it again for values. JSON allows a newline between
+  a key and its colon. The line search in `names` misses that key, and
+  `key_line` keeps looking past the end of the rule. If the next rule lists
+  the same function with the colon on the same line, both reports point there.
+  Have the Baseline reader return rule and entry locations with the values
+  from one read. Then `Judge` can drop the raw text and both searches.
+  In `crates/godot-guard/tests/baseline.rs`, extend the escaped-key case
+  by moving the first entry’s colon to the next line. Check that the two
+  missing entries point to lines 4 and 8, as promised in `docs/rust-port.md`.
 
 ## New on 2026-12-26
+
+Reviewed 2026-12-26 on main at `b5007a5d78a70e046914240cdbc8216c31812bb5`.
 
 - **Preserve the repository name when exporting a Snapshot (Strong, open).**
   I staged one clean script and ran `godot-guard gate --fast --staged` with
@@ -28,11 +45,9 @@ Reviewed 2026-12-26 on main at `b5007a5d78a70e046914240cdbc8216c31812bb5`.
   `match` with comments on both sides of the comma and a second format pass.
   No new formatting failure was observed.
 
-## Previous review
+## New on 2026-12-19
 
 Reviewed 2026-12-19 on main at `1afef7c67bb4edbf32d3b02ea4074af79f7c09c2`.
-
-## New on 2026-12-19
 
 - **Keep temporary directory settings out of staged formatting (Strong,
   resolved December 20, #73).** The gate's format step now passes the
