@@ -76,7 +76,7 @@ Reviewed 2026-12-19 on main at `1afef7c67bb4edbf32d3b02ea4074af79f7c09c2`.
 
 ## Earlier findings
 
-### Still open on December 26
+### Still open on January 2
 
 - **Gate steps and Godot invocation (Worth exploring December 5 and 12, open).**
   The display name “import” still selects the phase. Now “analyzer” also
